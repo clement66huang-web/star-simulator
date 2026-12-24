@@ -1,0 +1,2425 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>日・地・月 3D 整合模擬器 v35（新增手機陀螺儀體感追星模式）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    * { box-sizing: border-box; user-select: none; }
+    body {
+      margin: 0;
+      overflow: hidden;
+      background: #020617;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang TC", "Microsoft JhengHei", sans-serif;
+      color: #f1f5f9;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      touch-action: none;
+    }
+    .glass {
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+    }
+    input[type="range"] { accent-color: #38bdf8; }
+    .btn-active {
+      background: rgba(56, 189, 248, 0.3) !important;
+      border-color: #38bdf8 !important;
+      color: #e0f2fe !important;
+    }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+  <div id="canvas-container"></div>
+
+  <!-- Top-Left Title & Live Telemetry -->
+  <div class="fixed top-4 left-4 z-10 max-w-xs">
+    <div class="glass rounded-2xl p-3.5 text-xs">
+      <h1 class="text-sm font-bold text-sky-300">🇹🇼 日・地・月 3D 整合模擬器 v35</h1>
+      <p id="mode-desc" class="text-[11px] text-slate-300 mt-1 leading-relaxed">
+        升級<b>高解析度地球（4096×2048 超高解析度板塊、地形凹凸與海岸線）</b>，清楚呈現歐亞大陸、台灣島、日本、北美／南美、非洲與澳洲輪廓，並整合太空全景與台灣地平線自由平移視角。
+      </p>
+
+      <div class="mt-2.5 pt-2.5 border-t border-slate-700/70 flex flex-col gap-1">
+        <div class="flex justify-between">
+          <span class="text-slate-400">台灣太陽時 / 天色</span>
+          <span id="tw-time" class="font-mono font-semibold text-amber-300">18:15 黃昏</span>
+        </div>
+        <div class="flex justify-between pt-1 border-t border-slate-700/40">
+          <span class="text-amber-300/90">☀️ 太陽仰角 / 方位</span>
+          <span id="sun-info" class="font-mono text-amber-200">--° / --</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-sky-300/90">🌙 月亮仰角 / 方位</span>
+          <span id="moon-info" class="font-mono text-sky-200">--° / --</span>
+        </div>
+        <div class="flex justify-between pt-1 border-t border-slate-700/40">
+          <span class="text-slate-300">日・月夾角（距角）</span>
+          <span id="elong-info" class="font-mono font-bold text-emerald-300">--°</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-emerald-300/90">📅 公曆日期</span>
+          <span id="tw-date" class="font-mono text-emerald-200">2026/01/01</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-emerald-300/90">🌍 季節 / 地球公轉</span>
+          <span id="earth-orbit-info" class="font-mono text-emerald-200">春分 (0°)</span>
+        </div>
+        <div class="flex justify-between">
+          <span class="text-amber-300/90">📐 太陽直射緯度 (赤緯)</span>
+          <span id="sun-dec-info" class="font-mono text-amber-200">0.0°</span>
+        </div>
+        <div id="eclipse-badge" class="hidden mt-1.5 px-2 py-1 rounded-lg text-center font-bold text-[11px] bg-rose-500/25 border border-rose-400/60 text-rose-200">
+          🌑 日食發生中
+        </div>
+      </div>
+
+      <!-- Seasonal Arc Legend & Toggle -->
+      <div id="arc-legend" class="mt-2.5 pt-2.5 border-t border-slate-700/70 hidden flex-col gap-1.5">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] font-semibold text-slate-200">天空太陽軌跡線</span>
+          <label class="flex items-center gap-1 text-[10px] text-slate-300 cursor-pointer">
+            <input id="toggle-ref-arcs" type="checkbox" checked class="accent-sky-400" />
+            顯示季節參考線
+          </label>
+        </div>
+        <div class="pt-1.5 border-t border-slate-700/50 flex flex-col gap-1">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] text-indigo-200 font-semibold">夜空星座顯示：</span>
+            <span class="text-[9px] text-slate-400">(已移除雜亂背景星點)</span>
+          </div>
+          <div class="flex items-center gap-1">
+            <button data-const-mode="all" class="const-mode-btn btn-active flex-1 text-[10px] py-0.5 px-1 rounded border border-indigo-400/60 bg-indigo-950/60 text-indigo-100 hover:bg-indigo-800/70 transition">全部</button>
+            <button data-const-mode="main" class="const-mode-btn flex-1 text-[10px] py-0.5 px-1 rounded border border-slate-600/80 bg-slate-800/70 text-sky-200 hover:bg-slate-700 transition">主要星座</button>
+            <button data-const-mode="zodiac" class="const-mode-btn flex-1 text-[10px] py-0.5 px-1 rounded border border-slate-600/80 bg-slate-800/70 text-amber-200 hover:bg-slate-700 transition">黃道十二</button>
+            <button data-const-mode="none" class="const-mode-btn flex-1 text-[10px] py-0.5 px-1 rounded border border-slate-600/80 bg-slate-800/70 text-slate-300 hover:bg-slate-700 transition">關</button>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-x-2 gap-y-1 text-[10px]">
+          <div class="flex items-center gap-1.5"><span class="inline-block w-4 h-0.5 bg-[#fbbf24]"></span><span class="text-amber-200">夏至 (23.5°N)</span></div>
+          <div class="flex items-center gap-1.5"><span class="inline-block w-4 h-0.5 bg-[#fef08a]"></span><span class="text-yellow-100 font-semibold">今日軌跡</span></div>
+          <div class="flex items-center gap-1.5"><span class="inline-block w-4 h-0.5 bg-[#94a3b8]"></span><span class="text-slate-300">春秋分 (0°)</span></div>
+          <div class="flex items-center gap-1.5"><span class="inline-block w-4 h-0.5 bg-[#38bdf8]"></span><span class="text-sky-200">冬至 (23.5°S)</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top-Right Live Moon Phase Card -->
+  <div class="fixed top-4 right-4 z-10 w-48 glass rounded-2xl p-3 flex flex-col items-center">
+    <div class="w-full flex items-center justify-between mb-1.5">
+      <span class="text-[11px] font-semibold text-slate-300">地球視角月相窗</span>
+      <span id="lunar-day-badge" class="text-[10px] font-mono bg-sky-500/20 text-sky-300 px-1.5 py-0.5 rounded-full">農曆 3</span>
+    </div>
+    <canvas id="phase-canvas" width="96" height="96" class="rounded-full bg-slate-950 border border-slate-700/80 shadow-inner"></canvas>
+    <div id="phase-name" class="text-xs font-bold text-white mt-1.5">眉月</div>
+    <div id="phase-illum" class="text-[10px] text-amber-300 font-mono">受光 8%</div>
+    <p id="phase-desc" class="text-[10px] text-slate-300 mt-1 text-center leading-snug">
+      傍晚在西方低空跟隨夕陽落下，右緣微亮。
+    </p>
+  </div>
+
+  <!-- Bottom Control Panel (Collapsible for Mobile Full-Screen Viewing) -->
+  <div id="bottom-panel" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-10 w-[95vw] max-w-5xl glass rounded-2xl p-3.5 flex flex-col gap-2.5 transition-all duration-300">
+    <!-- Panel Header Bar with Collapse Toggle -->
+    <div class="flex items-center justify-between -mt-1">
+      <div class="flex items-center gap-3 text-[11px] text-slate-300">
+        <span class="font-semibold text-sky-300">控制面板</span>
+        <label class="flex items-center gap-1 cursor-pointer select-none">
+          <input id="toggle-lock-season" type="checkbox" checked class="accent-emerald-400" />
+          <span class="text-emerald-300">鎖定季節 (不亂跑)</span>
+        </label>
+        <label class="flex items-center gap-1 cursor-pointer select-none">
+          <input id="toggle-moon-inc" type="checkbox" checked class="accent-sky-400" />
+          <span class="text-sky-300">白道傾角 5.1°</span>
+        </label>
+        <label class="flex items-center gap-1 cursor-pointer select-none">
+          <input id="toggle-season-labels" type="checkbox" checked class="accent-amber-400" />
+          <span class="text-amber-300">顯示節氣標示</span>
+        </label>
+        <span class="text-slate-600 hidden sm:inline">|</span>
+        <button id="btn-audio-toggle" class="flex items-center gap-1 px-2 py-0.5 rounded-lg border border-indigo-400/60 bg-indigo-950/60 hover:bg-indigo-900/70 text-indigo-200 transition text-[11px] font-semibold">
+          <span id="audio-icon">🔇</span>
+          <span id="audio-text">環境音：關</span>
+        </button>
+        <button id="btn-gyro-toggle" class="flex items-center gap-1 px-2 py-0.5 rounded-lg border border-teal-400/60 bg-teal-950/60 hover:bg-teal-900/70 text-teal-200 transition text-[11px] font-semibold" title="在台灣地平線視角啟用手機陀螺儀體感追星">
+          <span id="gyro-icon">🧭</span>
+          <span id="gyro-text">陀螺儀：關</span>
+        </button>
+        <input id="slider-volume" type="range" min="0" max="1" step="0.02" value="0.45" class="w-14 accent-indigo-400 cursor-pointer hidden sm:inline-block" title="背景音樂音量" />
+      </div>
+      <button id="btn-toggle-panel" class="text-[11px] px-2.5 py-0.5 rounded-lg border border-slate-600/80 bg-slate-800/80 hover:bg-slate-700 text-slate-200 transition">
+        收合 ▼
+      </button>
+    </div>
+
+    <div id="panel-body" class="flex flex-col gap-2.5">
+    <!-- Row 1: View Modes & Classic Scenarios -->
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="text-[11px] text-slate-400">視角：</span>
+        <button data-mode="space-overview" class="view-btn btn-active text-xs px-2.5 py-1 rounded-lg border border-sky-400/60 bg-slate-800/70 hover:bg-slate-700 font-semibold">🌌 太陽系全景</button>
+        <button data-mode="space-follow" class="view-btn text-xs px-2.5 py-1 rounded-lg border border-emerald-500/60 bg-emerald-950/50 text-emerald-200 hover:bg-emerald-900/60 font-semibold">🌍 跟隨地球</button>
+        <button data-mode="space-top" class="view-btn text-xs px-2.5 py-1 rounded-lg border border-slate-600/80 bg-slate-800/70 hover:bg-slate-700">北極俯視</button>
+        <span class="text-slate-600 mx-0.5">|</span>
+        <button data-mode="sky-wide" class="view-btn text-xs px-2.5 py-1 rounded-lg border border-rose-500/60 bg-rose-950/50 text-rose-200 hover:bg-rose-900/60 font-semibold">🇹🇼 台灣地平線(東→西)</button>
+        <button data-mode="sky-east" class="view-btn text-xs px-2.5 py-1 rounded-lg border border-slate-600/80 bg-slate-800/70 hover:bg-slate-700">東</button>
+        <button data-mode="sky-south" class="view-btn text-xs px-2.5 py-1 rounded-lg border border-slate-600/80 bg-slate-800/70 hover:bg-slate-700">南</button>
+        <button data-mode="sky-west" class="view-btn text-xs px-2.5 py-1 rounded-lg border border-slate-600/80 bg-slate-800/70 hover:bg-slate-700">西</button>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="text-[11px] text-slate-400">經典情境：</span>
+        <button data-day="2.5" data-hour="18.25" class="preset-btn text-xs px-2 py-1 rounded-lg border border-rose-500/50 bg-rose-950/50 text-rose-200 hover:bg-rose-900/60">初三眉月</button>
+        <button data-day="7.4" data-hour="18.0" class="preset-btn text-xs px-2 py-1 rounded-lg border border-slate-600/70 bg-slate-800/60 hover:bg-slate-700">上弦月</button>
+        <button data-day="14.76" data-hour="18.1" class="preset-btn text-xs px-2 py-1 rounded-lg border border-slate-600/70 bg-slate-800/60 hover:bg-slate-700">滿月東升</button>
+        <button data-day="22.15" data-hour="6.0" class="preset-btn text-xs px-2 py-1 rounded-lg border border-slate-600/70 bg-slate-800/60 hover:bg-slate-700">下弦月</button>
+        <button data-day="27.2" data-hour="5.6" class="preset-btn text-xs px-2 py-1 rounded-lg border border-indigo-500/50 bg-indigo-950/50 text-indigo-200 hover:bg-indigo-900/60">月底殘月</button>
+        <span class="text-slate-600 mx-0.5">|</span>
+        <span class="text-[11px] text-slate-400">四季：</span>
+        <button data-orbit="0" class="season-btn text-xs px-2 py-1 rounded-lg border border-emerald-500/50 bg-emerald-950/50 text-emerald-200 hover:bg-emerald-900/60">春分</button>
+        <button data-orbit="90" class="season-btn text-xs px-2 py-1 rounded-lg border border-amber-500/50 bg-amber-950/50 text-amber-200 hover:bg-amber-900/60">夏至</button>
+        <button data-orbit="180" class="season-btn text-xs px-2 py-1 rounded-lg border border-orange-500/50 bg-orange-950/50 text-orange-200 hover:bg-orange-900/60">秋分</button>
+        <button data-orbit="270" class="season-btn text-xs px-2 py-1 rounded-lg border border-sky-500/50 bg-sky-950/50 text-sky-200 hover:bg-sky-900/60">冬至</button>
+        <span class="text-slate-600 mx-0.5">|</span>
+        <span class="text-[11px] text-slate-400">日月食：</span>
+        <label class="flex items-center gap-1 text-xs px-2 py-1 rounded-lg border border-amber-400/70 bg-amber-950/60 text-amber-200 hover:bg-amber-900/70 font-semibold cursor-pointer select-none">
+          <input id="toggle-solar-eclipse" type="checkbox" class="accent-amber-400" />
+          <span>🌑 日食(交點朔)</span>
+        </label>
+        <label class="flex items-center gap-1 text-xs px-2 py-1 rounded-lg border border-rose-400/70 bg-rose-950/60 text-rose-200 hover:bg-rose-900/70 font-semibold cursor-pointer select-none">
+          <input id="toggle-lunar-eclipse" type="checkbox" class="accent-rose-400" />
+          <span>🩸 月食(交點望)</span>
+        </label>
+      </div>
+    </div>
+
+    <!-- Row 2: Play/Pause, Date Picker, Hour, Lunar Day, Rotation Speed, Orbit Speed -->
+    <div class="flex flex-wrap items-center gap-3">
+      <button id="btn-play" class="text-xs font-semibold px-3.5 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 transition min-w-[64px]">
+        暫停
+      </button>
+
+      <div class="flex items-center gap-1.5">
+        <label for="input-date" class="text-xs text-emerald-300 whitespace-nowrap">日期</label>
+        <input id="input-date" type="date" value="2026-01-01" class="text-xs font-mono bg-slate-800/90 border border-emerald-500/50 text-emerald-100 rounded-lg px-2 py-1 cursor-pointer focus:outline-none focus:border-emerald-400" />
+      </div>
+
+      <div class="flex items-center gap-2 flex-1 min-w-[120px]">
+        <label for="slider-hour" class="text-xs text-amber-300 whitespace-nowrap">時間</label>
+        <input id="slider-hour" type="range" min="0" max="24" step="0.02" value="18.25" class="w-full cursor-pointer" />
+      </div>
+
+      <div class="flex items-center gap-2 flex-1 min-w-[130px]">
+        <label for="slider-lunar" class="text-xs text-sky-300 whitespace-nowrap">農曆日</label>
+        <input id="slider-lunar" type="range" min="0" max="29.53" step="0.05" value="2.5" class="w-full cursor-pointer" />
+      </div>
+
+      <div class="flex items-center gap-2 min-w-[125px]">
+        <label for="slider-speed" class="text-xs text-slate-300 whitespace-nowrap">自轉流速</label>
+        <input id="slider-speed" type="range" min="0" max="5" step="0.1" value="0.5" class="w-16 cursor-pointer" />
+        <span id="speed-label" class="text-xs font-mono text-sky-300 w-7">0.5x</span>
+      </div>
+
+      <div class="flex items-center gap-2 min-w-[125px]">
+        <label for="slider-orbit-speed" class="text-xs text-emerald-300 whitespace-nowrap">地球公轉</label>
+        <input id="slider-orbit-speed" type="range" min="0" max="5" step="0.1" value="0.0" class="w-16 cursor-pointer" />
+        <span id="orbit-speed-label" class="text-xs font-mono text-emerald-300 w-7">0.0x</span>
+      </div>
+    </div>
+    </div>
+  </div>
+
+  <script>
+    // ---------- Renderer & Two Integrated Scenes ----------
+    const container = document.getElementById('canvas-container');
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    container.appendChild(renderer.domElement);
+
+    // =========================================================================
+    // SCENE A: SPACE SYSTEM (Sun + Earth Orbit + CCW Earth Rotation + Moon)
+    // =========================================================================
+    const spaceScene = new THREE.Scene();
+    spaceScene.background = new THREE.Color(0x030712);
+
+    const spaceCamera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+    spaceCamera.position.set(0, 48, 86);
+
+    const controls = new THREE.OrbitControls(spaceCamera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.target.set(0, 0, 0);
+    controls.maxDistance = 240;
+    controls.minDistance = 4;
+
+    // Ultra-High-Resolution Procedural Earth Texture (4096 x 2048) with bathymetry, biomes, mountains, noise & bump map
+    function createEarthTextures() {
+      const W = 4096, H = 2048;
+      const c = document.createElement('canvas');
+      c.width = W; c.height = H;
+      const ctx = c.getContext('2d');
+
+      const bumpC = document.createElement('canvas');
+      bumpC.width = W; bumpC.height = H;
+      const bCtx = bumpC.getContext('2d');
+      bCtx.fillStyle = '#000000';
+      bCtx.fillRect(0, 0, W, H);
+
+      // Deterministic pseudo-random generator
+      let seed = 1337;
+      const rand = () => {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+      };
+
+      // Deep ocean gradient with bathymetric depth variation
+      const ocean = ctx.createLinearGradient(0, 0, 0, H);
+      ocean.addColorStop(0.00, '#0f1c3f');
+      ocean.addColorStop(0.14, '#172554');
+      ocean.addColorStop(0.32, '#0c4a6e');
+      ocean.addColorStop(0.50, '#0284c7');
+      ocean.addColorStop(0.68, '#0c4a6e');
+      ocean.addColorStop(0.86, '#172554');
+      ocean.addColorStop(1.00, '#0f1c3f');
+      ctx.fillStyle = ocean;
+      ctx.fillRect(0, 0, W, H);
+
+      // Subtle deep-sea trenches / ridges
+      for (let i = 0; i < 220; i++) {
+        const x = rand() * W, y = rand() * H;
+        const r = 45 + rand() * 180;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        const light = rand() > 0.5;
+        g.addColorStop(0, light ? 'rgba(56, 189, 248, 0.06)' : 'rgba(15, 23, 42, 0.14)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      }
+
+      const ll = (lon, lat) => [((lon + 180) / 360) * W, ((90 - lat) / 180) * H];
+
+      // Subdivide polygon edges with deterministic fractal jitter for organic coastlines
+      function subdivideCoast(coords, passes = 2, jitter = 0.65) {
+        let pts = coords.slice();
+        for (let p = 0; p < passes; p++) {
+          const next = [];
+          const amp = jitter / Math.pow(2, p);
+          for (let i = 0; i < pts.length; i++) {
+            const a = pts[i];
+            const b = pts[(i + 1) % pts.length];
+            next.push(a);
+            const dx = b[0] - a[0], dy = b[1] - a[1];
+            const dist = Math.hypot(dx, dy);
+            if (dist > 1.2) {
+              const nx = -dy / dist, ny = dx / dist;
+              const offset = (rand() - 0.5) * 2 * amp * Math.min(dist * 0.25, 1.8);
+              next.push([(a[0] + b[0]) * 0.5 + nx * offset, (a[1] + b[1]) * 0.5 + ny * offset]);
+            }
+          }
+          pts = next;
+        }
+        return pts;
+      }
+
+      function tracePoly(targetCtx, pts) {
+        targetCtx.beginPath();
+        const [x0, y0] = ll(pts[0][0], pts[0][1]);
+        targetCtx.moveTo(x0, y0);
+        for (let i = 1; i < pts.length; i++) {
+          const [x, y] = ll(pts[i][0], pts[i][1]);
+          targetCtx.lineTo(x, y);
+        }
+        targetCtx.closePath();
+      }
+
+      function drawPoly(coords, fillColor, strokeColor = null, lw = 2.0, jitter = 0.6) {
+        if (!coords.length) return;
+        const pts = jitter > 0 ? subdivideCoast(coords, 2, jitter) : coords;
+
+        // Multi-layer shallow continental shelf & coastal turquoise glow
+        ctx.save();
+        tracePoly(ctx, pts);
+        ctx.strokeStyle = 'rgba(14, 165, 233, 0.16)';
+        ctx.lineWidth = 42;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.28)';
+        ctx.lineWidth = 18;
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(125, 211, 252, 0.42)';
+        ctx.lineWidth = 6;
+        ctx.stroke();
+        ctx.restore();
+
+        // Main landmass fill
+        tracePoly(ctx, pts);
+        ctx.fillStyle = fillColor;
+        ctx.fill();
+
+        // Subtle interior coastal bevel shading
+        ctx.save();
+        ctx.clip();
+        ctx.strokeStyle = 'rgba(20, 83, 45, 0.35)';
+        ctx.lineWidth = 14;
+        ctx.stroke();
+        ctx.restore();
+
+        if (strokeColor) {
+          tracePoly(ctx, pts);
+          ctx.strokeStyle = strokeColor;
+          ctx.lineWidth = lw;
+          ctx.stroke();
+        }
+
+        // Write landmass to bump map
+        tracePoly(bCtx, pts);
+        bCtx.fillStyle = '#484848';
+        bCtx.fill();
+      }
+
+      const landGreen = '#1f7a4c';
+      const landOlive = '#2f855a';
+      const coastStroke = 'rgba(134, 239, 172, 0.65)';
+
+      // North America
+      drawPoly([
+        [-168,66],[-162,70],[-140,70],[-125,70],[-110,69],[-95,70],[-82,63],
+        [-78,55],[-65,60],[-55,52],[-60,46],[-70,42],[-75,35],[-81,25],
+        [-83,30],[-90,29],[-97,26],[-96,19],[-88,21],[-84,10],[-79,8],
+        [-84,10],[-92,15],[-105,20],[-112,28],[-117,32],[-122,38],[-125,49],
+        [-135,58],[-148,61],[-160,55],[-166,60]
+      ], landGreen, coastStroke, 2.0, 0.7);
+
+      // Greenland
+      drawPoly([
+        [-45,60],[-35,66],[-20,73],[-18,80],[-35,83],[-55,81],[-62,75],[-52,66]
+      ], '#e2e8f0', '#cbd5e1', 1.6, 0.5);
+
+      // South America
+      drawPoly([
+        [-79,9],[-72,11],[-62,10],[-50,0],[-35,-6],[-38,-14],[-42,-23],
+        [-50,-28],[-53,-34],[-62,-39],[-66,-46],[-68,-54],[-74,-52],
+        [-73,-40],[-71,-28],[-70,-18],[-78,-10],[-81,-4],[-78,2]
+      ], landOlive, coastStroke, 2.0, 0.6);
+
+      // Europe
+      drawPoly([
+        [-9,37],[-9,43],[-2,43],[-4,48],[2,51],[8,54],[10,58],[5,61],
+        [10,64],[18,69],[28,71],[40,68],[50,68],[60,67],[55,50],[45,45],
+        [38,44],[30,46],[28,41],[24,38],[19,40],[15,44],[12,41],[8,44],
+        [3,42],[-5,36]
+      ], landGreen, coastStroke, 1.8, 0.5);
+
+      // UK & Ireland
+      drawPoly([[-6,50],[-5,55],[-2,58],[2,52]], landOlive, coastStroke, 1.4, 0.25);
+      drawPoly([[-10,52],[-8,55],[-6,54],[-7,52]], landOlive, coastStroke, 1.4, 0.2);
+
+      // Africa
+      drawPoly([
+        [-17,15],[-13,28],[-6,36],[3,37],[10,37],[15,32],[25,31],[32,31],
+        [34,27],[40,18],[44,12],[51,11],[49,4],[41,-2],[40,-12],[36,-20],
+        [31,-29],[24,-34],[18,-34],[15,-24],[12,-14],[10,-4],[8,4],[0,5],
+        [-8,4],[-14,10]
+      ], '#4d7c3f', '#bef264', 1.8, 0.6);
+
+      // Madagascar
+      drawPoly([[44,-25],[46,-14],[49,-13],[49,-20],[47,-25]], landOlive, coastStroke, 1.4, 0.3);
+
+      // Asia (Eurasia main landmass)
+      drawPoly([
+        [27,41],[35,42],[42,42],[45,45],[55,50],[60,67],[75,72],[100,76],
+        [125,73],[150,70],[170,66],[162,60],[156,51],[142,54],[140,46],
+        [135,43],[130,39],[129,35],[126,35],[126,39],[122,40],[118,39],
+        [122,36],[121,31],[121,26],[119,23],[113,22],[109,20],[106,18],
+        [109,12],[105,9],[102,13],[100,7],[104,1],[101,3],[98,10],[96,17],
+        [92,22],[88,22],[84,18],[80,10],[77,8],[73,16],[70,22],[66,25],
+        [56,26],[51,24],[49,29],[44,12],[39,21],[34,27],[35,34],[29,37]
+      ], landGreen, coastStroke, 2.0, 0.65);
+
+      // Japan
+      drawPoly([[130,31],[132,33],[136,34],[140,36],[141,40],[139,38],[135,35],[131,33]], landOlive, coastStroke, 1.3, 0.25);
+      drawPoly([[140,42],[143,45],[145,43],[142,42]], landOlive, coastStroke, 1.2, 0.2);
+
+      // Taiwan (highlighted distinctly!)
+      drawPoly([[120.2,22.0],[121.0,22.0],[121.9,24.8],[121.5,25.3],[120.6,24.1]], '#ef4444', '#fecaca', 2.4, 0.08);
+
+      // Philippines & SE Asia Islands
+      drawPoly([[120,18],[122,18],[124,13],[121,14]], landOlive, coastStroke, 1.2, 0.2);
+      drawPoly([[123,9],[126,9],[126,6],[123,6]], landOlive, coastStroke, 1.2, 0.2);
+      drawPoly([[110,1],[115,4],[118,1],[116,-3],[111,-3]], landOlive, coastStroke, 1.2, 0.25);
+      drawPoly([[96,5],[101,1],[105,-5],[103,-6],[99,-2]], landOlive, coastStroke, 1.2, 0.2);
+      drawPoly([[106,-6],[114,-8],[114,-9],[106,-7]], landOlive, coastStroke, 1.2, 0.15);
+
+      // Australia & New Zealand
+      drawPoly([
+        [114,-22],[122,-17],[130,-12],[136,-12],[142,-11],[146,-17],
+        [152,-25],[151,-34],[148,-37],[141,-38],[135,-35],[125,-34],
+        [115,-34],[113,-28]
+      ], '#4d7c3f', '#bef264', 1.8, 0.5);
+      drawPoly([[167,-46],[171,-42],[174,-41],[170,-45]], landOlive, coastStroke, 1.2, 0.2);
+      drawPoly([[174,-41],[178,-37],[176,-35],[173,-39]], landOlive, coastStroke, 1.2, 0.2);
+
+      // Biome & desert/highland tint overlays (scaled to 4K)
+      const tint = (lon, lat, rx, ry, col) => {
+        const [x, y] = ll(lon, lat);
+        const g = ctx.createRadialGradient(x, y, 4, x, y, Math.max(rx, ry));
+        g.addColorStop(0, col);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+      };
+      tint(15, 22, 260, 105, 'rgba(217, 179, 118, 0.52)');   // Sahara
+      tint(46, 23, 110, 68,  'rgba(217, 179, 118, 0.48)');   // Arabia
+      tint(88, 34, 165, 84,  'rgba(180, 170, 145, 0.46)');   // Tibet / Central Asia
+      tint(134, -25, 170, 90,'rgba(202, 138, 88, 0.46)');    // Australian Outback
+      tint(-110, 38, 125, 80,'rgba(180, 165, 130, 0.38)');   // Rockies / SW US
+      tint(-60, -5, 150, 85, 'rgba(20, 100, 50, 0.45)');     // Amazon rainforest
+      tint(22, -2, 120, 75,  'rgba(20, 95, 48, 0.42)');      // Congo Basin
+      tint(60, 62, 240, 70,  'rgba(55, 95, 65, 0.32)');      // Siberian Taiga
+
+      // Mountain chains removed for a cleaner, smoother continental surface
+
+      // Fine Lat/Lon grid
+      ctx.strokeStyle = 'rgba(255,255,255,0.09)';
+      ctx.lineWidth = 1.5;
+      for (let lon = -180; lon <= 180; lon += 15) {
+        const [x] = ll(lon, 0);
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+      }
+      for (let lat = -75; lat <= 75; lat += 15) {
+        const [, y] = ll(0, lat);
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+      }
+      // Highlight Equator (0°), Tropic of Cancer (23.5°N) & Tropic of Capricorn (23.5°S) clearly
+      // Equator (0°) - bright amber solid line
+      ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+      ctx.lineWidth = 4.5;
+      ctx.beginPath(); ctx.moveTo(0, ll(0, 0)[1]); ctx.lineTo(W, ll(0, 0)[1]); ctx.stroke();
+
+      // Tropic of Cancer (23.5°N) - rose/pink dashed line
+      ctx.setLineDash([22, 14]);
+      ctx.strokeStyle = 'rgba(244, 63, 94, 0.88)';
+      ctx.lineWidth = 4.0;
+      ctx.beginPath(); ctx.moveTo(0, ll(0, 23.5)[1]); ctx.lineTo(W, ll(0, 23.5)[1]); ctx.stroke();
+
+      // Tropic of Capricorn (23.5°S) - sky blue dashed line
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.88)';
+      ctx.lineWidth = 4.0;
+      ctx.beginPath(); ctx.moveTo(0, ll(0, -23.5)[1]); ctx.lineTo(W, ll(0, -23.5)[1]); ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Draw crisp text labels directly on the Earth texture at multiple longitudes so they are always legible
+      function drawLatText(lat, text, color) {
+        const y = ll(0, lat)[1] - 10;
+        ctx.font = 'bold 28px "PingFang TC", "Microsoft JhengHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        [-120, 0, 95, 155].forEach(lon => {
+          const x = ll(lon, lat)[0];
+          ctx.fillStyle = 'rgba(2, 6, 23, 0.65)';
+          ctx.fillText(text, x + 2, y + 2);
+          ctx.fillStyle = color;
+          ctx.fillText(text, x, y);
+        });
+      }
+      drawLatText(23.5, '北回歸線 23.5°N', '#fda4af');
+      drawLatText(0, '赤道 0°', '#fde047');
+      drawLatText(-23.5, '南回歸線 23.5°S', '#7dd3fc');
+
+      // Polar ice caps
+      ctx.fillStyle = 'rgba(241, 245, 249, 0.90)';
+      ctx.fillRect(0, 0, W, 74);
+      ctx.fillRect(0, H - 108, W, 108);
+
+      // Subtle micro-grain texture on color map for crisp close-up realism
+      const imgData = ctx.getImageData(0, 0, W, H);
+      const d = imgData.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const n = (rand() - 0.5) * 14;
+        d[i] = Math.max(0, Math.min(255, d[i] + n));
+        d[i+1] = Math.max(0, Math.min(255, d[i+1] + n));
+        d[i+2] = Math.max(0, Math.min(255, d[i+2] + n));
+      }
+      ctx.putImageData(imgData, 0, 0);
+
+      const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      const colorTex = new THREE.CanvasTexture(c);
+      colorTex.anisotropy = maxAniso;
+      const bumpTex = new THREE.CanvasTexture(bumpC);
+      bumpTex.anisotropy = maxAniso;
+      return { colorTex, bumpTex };
+    }
+
+    // High-Resolution Procedural Moon Texture (2048 x 1024) with Maria, Highlands, Craters & Rays
+    function createMoonTexture() {
+      const W = 2048, H = 1024;
+      const c = document.createElement('canvas');
+      c.width = W; c.height = H;
+      const ctx = c.getContext('2d');
+
+      // Base lunar regolith (highlands)
+      ctx.fillStyle = '#c8cdd4';
+      ctx.fillRect(0, 0, W, H);
+
+      // Deterministic pseudo-random generator for reproducible lunar features
+      let seed = 42;
+      const rand = () => {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+      };
+
+      // Subtle broad regolith tonal variation
+      for (let i = 0; i < 450; i++) {
+        const x = rand() * W, y = rand() * H;
+        const r = 18 + rand() * 85;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        const dark = rand() > 0.45;
+        g.addColorStop(0, dark ? 'rgba(130, 138, 150, 0.14)' : 'rgba(230, 234, 240, 0.14)');
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // Helper: convert (lon, lat) to equirectangular pixel coordinates
+      const ll = (lon, lat) => [((lon + 180) / 360) * W, ((90 - lat) / 180) * H];
+
+      // Draw major lunar maria (dark basaltic plains)
+      function drawMare(lon, lat, rx, ry, rot = 0, alpha = 0.58) {
+        const [x, y] = ll(lon, lat);
+        const g = ctx.createRadialGradient(x, y, rx * 0.12, x, y, Math.max(rx, ry));
+        g.addColorStop(0.0, `rgba(72, 78, 88, ${alpha})`);
+        g.addColorStop(0.65, `rgba(88, 95, 106, ${alpha * 0.72})`);
+        g.addColorStop(1.0, 'rgba(88, 95, 106, 0)');
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rot);
+        ctx.scale(1, ry / rx);
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(0, 0, rx, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+
+      // Near-side recognizable maria
+      drawMare(-18, 22, 165, 130, -0.2, 0.62);  // Mare Imbrium (雨海)
+      drawMare(18, 28, 95, 85, 0.1, 0.60);     // Mare Serenitatis (澄海)
+      drawMare(30, 9, 105, 82, 0.3, 0.58);     // Mare Tranquillitatis (寧靜海)
+      drawMare(57, 17, 65, 48, 0.0, 0.56);     // Mare Crisium (危海)
+      drawMare(48, -1, 78, 62, -0.2, 0.54);    // Mare Fecunditatis (豐饒海)
+      drawMare(34, -14, 70, 52, 0.15, 0.52);   // Mare Nectaris (酒海)
+      drawMare(-42, 14, 175, 195, -0.1, 0.56); // Oceanus Procellarum (風暴洋)
+      drawMare(-22, -16, 110, 78, 0.2, 0.54);  // Mare Nubium (雲海)
+      drawMare(-38, -24, 65, 55, 0.0, 0.52);   // Mare Humorum (濕海)
+      drawMare(0, 56, 160, 42, 0.05, 0.45);    // Mare Frigoris (冷海)
+
+      // Realistic shaded craters with rim highlights & inner shadows
+      function drawCrater(x, y, r, hasRays = false) {
+        if (hasRays) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(241, 245, 249, 0.24)';
+          for (let k = 0; k < 18; k++) {
+            const ang = (k / 18) * Math.PI * 2 + (rand() - 0.5) * 0.2;
+            const len = r * (3.2 + rand() * 5.2);
+            ctx.lineWidth = Math.max(0.8, r * (0.04 + rand() * 0.08));
+            ctx.beginPath();
+            ctx.moveTo(x + Math.cos(ang) * r * 0.9, y + Math.sin(ang) * r * 0.9);
+            ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+        // Dark interior floor with directional shading
+        const floor = ctx.createRadialGradient(x - r * 0.22, y - r * 0.22, r * 0.05, x, y, r);
+        floor.addColorStop(0.0, 'rgba(65, 72, 82, 0.48)');
+        floor.addColorStop(0.75, 'rgba(105, 112, 124, 0.36)');
+        floor.addColorStop(1.0, 'rgba(235, 240, 246, 0.52)');
+        ctx.fillStyle = floor;
+        ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+
+        // Crisp rim highlight & shadow arc
+        ctx.lineWidth = Math.max(0.7, r * 0.075);
+        ctx.strokeStyle = 'rgba(245, 248, 252, 0.55)';
+        ctx.beginPath(); ctx.arc(x, y, r, Math.PI * 0.75, Math.PI * 1.75); ctx.stroke();
+
+        ctx.strokeStyle = 'rgba(55, 62, 72, 0.45)';
+        ctx.beginPath(); ctx.arc(x, y, r, -Math.PI * 0.25, Math.PI * 0.75); ctx.stroke();
+
+        // Central peak for large craters
+        if (r > 14) {
+          ctx.fillStyle = 'rgba(230, 235, 242, 0.45)';
+          ctx.beginPath(); ctx.arc(x, y, r * 0.12, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+
+      // Notable bright-ray craters (Tycho, Copernicus, Kepler)
+      const tycho = ll(-11, -43);      drawCrater(tycho[0], tycho[1], 24, true);
+      const copernicus = ll(-20, 10);  drawCrater(copernicus[0], copernicus[1], 26, true);
+      const kepler = ll(-38, 8);       drawCrater(kepler[0], kepler[1], 14, true);
+
+      // Large, medium, and micro crater fields
+      for (let i = 0; i < 65; i++) drawCrater(rand() * W, rand() * H, 14 + rand() * 24, false);
+      for (let i = 0; i < 320; i++) drawCrater(rand() * W, rand() * H, 4 + rand() * 11, false);
+      for (let i = 0; i < 1200; i++) drawCrater(rand() * W, rand() * H, 1.2 + rand() * 3.2, false);
+
+      // Fine surface regolith grain noise
+      const imgData = ctx.getImageData(0, 0, W, H);
+      const d = imgData.data;
+      for (let i = 0; i < d.length; i += 4) {
+        const n = (rand() - 0.5) * 18;
+        d[i] = Math.max(0, Math.min(255, d[i] + n));
+        d[i+1] = Math.max(0, Math.min(255, d[i+1] + n));
+        d[i+2] = Math.max(0, Math.min(255, d[i+2] + n));
+      }
+      ctx.putImageData(imgData, 0, 0);
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      return tex;
+    }
+
+    function makeTextSprite(text, color = '#f8fafc', size = 1.6) {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 96;
+      const ctx = c.getContext('2d');
+      ctx.font = 'bold 48px "PingFang TC", "Microsoft JhengHei", sans-serif';
+      ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(text, 128, 48);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false }));
+      sp.scale.set(size * 2.4, size * 0.9, 1);
+      return sp;
+    }
+
+    // Helper: soft circular star texture so stars never look like squares
+    function createCircleStarTexture() {
+      const c = document.createElement('canvas');
+      c.width = 64; c.height = 64;
+      const ctx = c.getContext('2d');
+      const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+      g.addColorStop(0, 'rgba(255,255,255,1)');
+      g.addColorStop(0.35, 'rgba(255,255,255,0.85)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 64);
+      return new THREE.CanvasTexture(c);
+    }
+    const circleStarTex = createCircleStarTexture();
+
+    // Space Starfield (distributed on a far spherical shell so no star floats inside the solar system)
+    const sStarGeo = new THREE.BufferGeometry();
+    const sStarCount = 2200;
+    const sStarPos = new Float32Array(sStarCount * 3);
+    for (let i = 0; i < sStarCount; i++) {
+      const r = 240 + Math.random() * 140;
+      const theta = Math.random() * Math.PI * 2;
+      const phi = Math.acos(2 * Math.random() - 1);
+      sStarPos[i * 3] = r * Math.sin(phi) * Math.cos(theta);
+      sStarPos[i * 3 + 1] = r * Math.cos(phi);
+      sStarPos[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
+    }
+    sStarGeo.setAttribute('position', new THREE.BufferAttribute(sStarPos, 3));
+    spaceScene.add(new THREE.Points(sStarGeo, new THREE.PointsMaterial({
+      color: 0xffffff,
+      size: 1.8,
+      map: circleStarTex,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false
+    })));
+
+    // Soft radial glow texture for a natural, seamless solar corona (no hard concentric rings)
+    function createSunGlowTexture() {
+      const size = 512;
+      const c = document.createElement('canvas');
+      c.width = size; c.height = size;
+      const ctx = c.getContext('2d');
+      const cx = size / 2, cy = size / 2;
+      const g = ctx.createRadialGradient(cx, cy, size * 0.12, cx, cy, size * 0.5);
+      g.addColorStop(0.0,  'rgba(255, 245, 195, 0.95)');
+      g.addColorStop(0.22, 'rgba(255, 210, 105, 0.58)');
+      g.addColorStop(0.45, 'rgba(245, 158, 11,  0.22)');
+      g.addColorStop(0.72, 'rgba(217, 119, 6,   0.06)');
+      g.addColorStop(1.0,  'rgba(0,   0,   0,   0.0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, size, size);
+      return new THREE.CanvasTexture(c);
+    }
+    const sunGlowTex = createSunGlowTexture();
+
+    // Large Sun at Center (warm soft-cream core + seamless additive radial corona)
+    const SUN_POS = new THREE.Vector3(0, 0, 0);
+    const SUN_RADIUS = 10.5;
+    const sunMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(SUN_RADIUS, 64, 64),
+      new THREE.MeshBasicMaterial({ color: 0xfff0b3 })
+    );
+    const sunGlowSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: sunGlowTex,
+      color: 0xffd27d,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    }));
+    sunGlowSprite.scale.set(SUN_RADIUS * 5.2, SUN_RADIUS * 5.2, 1);
+    sunMesh.add(sunGlowSprite);
+    spaceScene.add(sunMesh);
+    const sunLabel = makeTextSprite('太陽', '#fde68a', 2.8); sunLabel.position.set(0, SUN_RADIUS + 2.8, 0); spaceScene.add(sunLabel);
+
+    const sunLight = new THREE.PointLight(0xffffff, 2.4, 300, 0.2);
+    spaceScene.add(sunLight);
+    spaceScene.add(new THREE.AmbientLight(0x1e293b, 0.35));
+
+    // Earth Orbit Ring
+    const EARTH_ORBIT_R = 38;
+    const eCurve = new THREE.EllipseCurve(0, 0, EARTH_ORBIT_R, EARTH_ORBIT_R, 0, Math.PI * 2, false, 0);
+    spaceScene.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(eCurve.getPoints(160).map(p => new THREE.Vector3(p.x, 0, p.y))),
+      new THREE.LineBasicMaterial({ color: 0x10b981, transparent: true, opacity: 0.45 })
+    ));
+
+    // ---- Seasonal Position Markers on Earth's Orbit ----
+    const seasonsData = [
+      { angleDeg: 0,   label: '春分 (0°)\n約 3/21',   color: 0x34d399, textHex: '#6ee7b7' },
+      { angleDeg: 90,  label: '夏至 (90°)\n約 6/21',  color: 0xfbbf24, textHex: '#fde047' },
+      { angleDeg: 180, label: '秋分 (180°)\n約 9/23', color: 0xfb923c, textHex: '#fdba74' },
+      { angleDeg: 270, label: '冬至 (270°)\n約 12/22',color: 0x38bdf8, textHex: '#7dd3fc' },
+    ];
+
+    function makeMultiLineSprite(text, color = '#f8fafc', scaleW = 7.5, scaleH = 3.2) {
+      const lines = text.split('\n');
+      const fontSize = 42;
+      const lineHeight = 52;
+      const padX = 28, padY = 20;
+
+      // Measure actual line widths first so text is never clipped
+      const measureCanvas = document.createElement('canvas');
+      const mCtx = measureCanvas.getContext('2d');
+      mCtx.font = `bold ${fontSize}px "PingFang TC", "Microsoft JhengHei", sans-serif`;
+      let maxW = 240;
+      lines.forEach(line => {
+        maxW = Math.max(maxW, mCtx.measureText(line).width);
+      });
+
+      const cw = Math.ceil(maxW + padX * 2);
+      const ch = Math.ceil(lines.length * lineHeight + padY * 2);
+
+      const c = document.createElement('canvas');
+      c.width = cw; c.height = ch;
+      const ctx = c.getContext('2d');
+      ctx.font = `bold ${fontSize}px "PingFang TC", "Microsoft JhengHei", sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
+      ctx.fillRect(6, 6, cw - 12, ch - 12);
+      ctx.strokeStyle = color; ctx.lineWidth = 4;
+      ctx.strokeRect(6, 6, cw - 12, ch - 12);
+      ctx.fillStyle = color;
+      lines.forEach((line, idx) => {
+        ctx.fillText(line, cw / 2, padY + lineHeight * (idx + 0.5));
+      });
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthTest: false }));
+      // Keep aspect ratio consistent with measured canvas width/height
+      const finalW = scaleH * (cw / ch);
+      sp.scale.set(finalW, scaleH, 1);
+      return sp;
+    }
+
+    const seasonMarkersGroup = new THREE.Group();
+    spaceScene.add(seasonMarkersGroup);
+
+    seasonsData.forEach(s => {
+      const rad = THREE.MathUtils.degToRad(s.angleDeg);
+      const sx = Math.cos(rad) * EARTH_ORBIT_R;
+      const sz = -Math.sin(rad) * EARTH_ORBIT_R;
+
+      // Subtle flat ring marker lying on the orbital plane (clearly a UI tick, never looks like a planet/moon)
+      const markerRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.32, 0.52, 24),
+        new THREE.MeshBasicMaterial({ color: s.color, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+      );
+      markerRing.rotation.x = -Math.PI / 2;
+      markerRing.position.set(sx, 0.02, sz);
+      seasonMarkersGroup.add(markerRing);
+
+      // Subtle radial guide line from Sun edge to season node
+      const rLine = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(Math.cos(rad) * 12, 0, -Math.sin(rad) * 12),
+          new THREE.Vector3(sx, 0, sz)
+        ]),
+        new THREE.LineDashedMaterial({ color: s.color, dashSize: 1.0, gapSize: 1.0, transparent: true, opacity: 0.45 })
+      );
+      rLine.computeLineDistances();
+      seasonMarkersGroup.add(rLine);
+
+      // Label placed slightly outside the orbit ring
+      const lx = Math.cos(rad) * (EARTH_ORBIT_R + 7.5);
+      const lz = -Math.sin(rad) * (EARTH_ORBIT_R + 7.5);
+      const sp = makeMultiLineSprite(s.label, s.textHex, 9.2, 4.0);
+      sp.position.set(lx, 2.2, lz);
+      seasonMarkersGroup.add(sp);
+    });
+
+    // Polaris indicator removed from spaceScene for a cleaner view (Earth's tilted axis remains clearly visible)
+
+    const earthSystemGroup = new THREE.Group();
+    spaceScene.add(earthSystemGroup);
+
+    const EARTH_RADIUS = 3.8;
+    const earthTiltGroup = new THREE.Group();
+    earthTiltGroup.rotation.x = THREE.MathUtils.degToRad(23.5);
+    earthSystemGroup.add(earthTiltGroup);
+
+    const earthTextures = createEarthTextures();
+    const earth = new THREE.Mesh(
+      new THREE.SphereGeometry(EARTH_RADIUS, 128, 96),
+      new THREE.MeshStandardMaterial({
+        map: earthTextures.colorTex,
+        bumpMap: earthTextures.bumpTex,
+        bumpScale: 0.025,
+        roughness: 0.68,
+        metalness: 0.06
+      })
+    );
+    earthTiltGroup.add(earth);
+
+    earthTiltGroup.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, -EARTH_RADIUS - 1.8, 0), new THREE.Vector3(0, EARTH_RADIUS + 1.8, 0)]),
+      new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.65 })
+    ));
+
+    // ---- 3D Latitude Rings on Earth: Equator (0°), Tropic of Cancer (23.5°N), Tropic of Capricorn (23.5°S) ----
+    function addEarthLatRing(latDeg, color, dashed = false, opacity = 0.85) {
+      const phi = THREE.MathUtils.degToRad(latDeg);
+      const ringR = (EARTH_RADIUS + 0.03) * Math.cos(phi);
+      const ringY = (EARTH_RADIUS + 0.03) * Math.sin(phi);
+      const pts = [];
+      const segs = 128;
+      for (let i = 0; i <= segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        pts.push(new THREE.Vector3(Math.cos(a) * ringR, ringY, Math.sin(a) * ringR));
+      }
+      const geo = new THREE.BufferGeometry().setFromPoints(pts);
+      const mat = dashed
+        ? new THREE.LineDashedMaterial({ color, dashSize: 0.25, gapSize: 0.16, transparent: true, opacity })
+        : new THREE.LineBasicMaterial({ color, transparent: true, opacity });
+      const line = new THREE.Line(geo, mat);
+      if (dashed) line.computeLineDistances();
+      earthTiltGroup.add(line);
+      return line;
+    }
+
+    addEarthLatRing(0,     0xfbbf24, false, 0.90); // 赤道 (0°)
+    addEarthLatRing(23.5,  0xf43f5e, true,  0.90); // 北回歸線 (23.5°N)
+    addEarthLatRing(-23.5, 0x38bdf8, true,  0.90); // 南回歸線 (23.5°S)
+
+    // Small 3D labels right beside the rings (placed at the front-ish side of the tilted Earth)
+    const lblEq = makeTextSprite('赤道 0°', '#fde047', 0.85);
+    lblEq.position.set(EARTH_RADIUS + 1.05, 0, 0);
+    earthTiltGroup.add(lblEq);
+
+    const lblTropicN = makeTextSprite('北回歸線', '#fda4af', 0.82);
+    lblTropicN.position.set((EARTH_RADIUS + 0.95) * Math.cos(THREE.MathUtils.degToRad(23.5)), (EARTH_RADIUS + 0.95) * Math.sin(THREE.MathUtils.degToRad(23.5)), 0);
+    earthTiltGroup.add(lblTropicN);
+
+    const lblTropicS = makeTextSprite('南回歸線', '#7dd3fc', 0.82);
+    lblTropicS.position.set((EARTH_RADIUS + 0.95) * Math.cos(THREE.MathUtils.degToRad(-23.5)), (EARTH_RADIUS + 0.95) * Math.sin(THREE.MathUtils.degToRad(-23.5)), 0);
+    earthTiltGroup.add(lblTropicS);
+
+    const LAT_RAD = THREE.MathUtils.degToRad(23.5);
+    const LON_BASE = THREE.MathUtils.degToRad(121);
+    const R_OBS = EARTH_RADIUS + 0.08;
+    const taiwanObserver = new THREE.Object3D();
+    taiwanObserver.position.set(R_OBS * Math.cos(LAT_RAD) * Math.cos(LON_BASE), R_OBS * Math.sin(LAT_RAD), -R_OBS * Math.cos(LAT_RAD) * Math.sin(LON_BASE));
+    earth.add(taiwanObserver);
+
+    taiwanObserver.add(new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 16), new THREE.MeshBasicMaterial({ color: 0xf43f5e })));
+    const horizonDisk = new THREE.Mesh(new THREE.CircleGeometry(1.45, 36), new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.25, side: THREE.DoubleSide }));
+    const localNormal = taiwanObserver.position.clone().normalize();
+    horizonDisk.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), localNormal);
+    taiwanObserver.add(horizonDisk);
+    const twLabel = makeTextSprite('台灣', '#fb7185', 1.15); twLabel.position.copy(localNormal.clone().multiplyScalar(0.85)); taiwanObserver.add(twLabel);
+
+    // Moon & Orbit inside Earth System (with 5.1° lunar orbital inclination toggle!)
+    const MOON_ORBIT_R = 12.5;
+    const moonOrbitGroup = new THREE.Group();
+    moonOrbitGroup.rotation.x = THREE.MathUtils.degToRad(5.1);
+    earthSystemGroup.add(moonOrbitGroup);
+
+    const mCurve = new THREE.EllipseCurve(0, 0, MOON_ORBIT_R, MOON_ORBIT_R, 0, Math.PI * 2, false, 0);
+    moonOrbitGroup.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(mCurve.getPoints(120).map(p => new THREE.Vector3(p.x, 0, p.y))),
+      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.65 })
+    ));
+    const moonTexHighRes = createMoonTexture();
+    const moon = new THREE.Mesh(
+      new THREE.SphereGeometry(1.15, 64, 48),
+      new THREE.MeshStandardMaterial({
+        map: moonTexHighRes,
+        bumpMap: moonTexHighRes,
+        bumpScale: 0.045,
+        roughness: 0.94,
+        metalness: 0.0
+      })
+    );
+    moonOrbitGroup.add(moon);
+    const moonLabel = makeTextSprite('月亮', '#7dd3fc', 1.3); moonLabel.position.set(0, 2.0, 0); moon.add(moonLabel);
+
+    const earthMoonLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineDashedMaterial({ color: 0x38bdf8, dashSize: 0.5, gapSize: 0.35 }));
+    const earthSunLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), new THREE.LineDashedMaterial({ color: 0xfbbf24, dashSize: 0.8, gapSize: 0.5 }));
+    spaceScene.add(earthMoonLine, earthSunLine);
+
+    // ---- Eclipse Umbra Shadow Cones (Earth & Moon) - Clearly visible translucent cone + edge wireframe ----
+    const earthShadowGeo = new THREE.CylinderGeometry(EARTH_RADIUS * 0.20, EARTH_RADIUS * 0.94, 22, 32, 1, true);
+    earthShadowGeo.translate(0, 11, 0);
+    earthShadowGeo.rotateX(Math.PI / 2); // wide base (0.94R) at z=0 (Earth), narrow tip (0.20R) at z=+22
+    const earthShadowMat = new THREE.MeshBasicMaterial({
+      color: 0x334155,
+      transparent: true,
+      opacity: 0.34,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    const earthShadowCone = new THREE.Group();
+    const earthShadowMesh = new THREE.Mesh(earthShadowGeo, earthShadowMat);
+    const earthShadowWire = new THREE.LineSegments(
+      new THREE.EdgesGeometry(earthShadowGeo, 15),
+      new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.45 })
+    );
+    earthShadowCone.add(earthShadowMesh, earthShadowWire);
+    earthShadowCone.visible = false;
+    spaceScene.add(earthShadowCone);
+
+    const moonShadowGeo = new THREE.CylinderGeometry(0.18, 1.12, 16, 24, 1, true);
+    moonShadowGeo.translate(0, 8, 0);
+    moonShadowGeo.rotateX(Math.PI / 2); // wide base (1.12) at z=0 (Moon), narrow tip (0.18) at z=+16
+    const moonShadowMat = new THREE.MeshBasicMaterial({
+      color: 0x475569,
+      transparent: true,
+      opacity: 0.38,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    });
+    const moonShadowCone = new THREE.Group();
+    const moonShadowMesh = new THREE.Mesh(moonShadowGeo, moonShadowMat);
+    const moonShadowWire = new THREE.LineSegments(
+      new THREE.EdgesGeometry(moonShadowGeo, 15),
+      new THREE.LineBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.42 })
+    );
+    moonShadowCone.add(moonShadowMesh, moonShadowWire);
+    moonShadowCone.visible = false;
+    spaceScene.add(moonShadowCone);
+
+    // =========================================================================
+    // SCENE B: TAIWAN FIXED-HORIZON SKY DOME (East -> South -> West, Free Pan)
+    // =========================================================================
+    const skyScene = new THREE.Scene();
+    const skyBgColor = new THREE.Color(0x0f172a);
+    skyScene.background = skyBgColor;
+
+    const skyCamera = new THREE.PerspectiveCamera(98, window.innerWidth / window.innerHeight, 0.1, 1000);
+    skyCamera.position.set(0, 1.8, 0);
+    let skyYawDeg = 180, skyPitchDeg = 28;
+
+    const groundMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(300, 64), groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    skyScene.add(ground);
+
+    const mtGeo = new THREE.CylinderGeometry(115, 115, 12, 96, 1, true);
+    const pAttr = mtGeo.attributes.position;
+    for (let i = 0; i < pAttr.count; i++) {
+      if (pAttr.getY(i) > 0) {
+        const a = Math.atan2(pAttr.getZ(i), pAttr.getX(i));
+        pAttr.setY(i, Math.max(0.5, 2.5 + Math.sin(a*5)*2.2 + Math.cos(a*11)*1.4 + Math.sin(a*19)*0.7));
+      } else { pAttr.setY(i, -1); }
+    }
+    mtGeo.computeVertexNormals();
+    const mtMat = new THREE.MeshBasicMaterial({ color: 0x090d16, side: THREE.BackSide });
+    skyScene.add(new THREE.Mesh(mtGeo, mtMat));
+
+    function makeDirSprite(text, color) {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 96;
+      const ctx = c.getContext('2d');
+      ctx.font = 'bold 52px "PingFang TC", "Microsoft JhengHei", sans-serif';
+      ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(text, 128, 48);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: 0.95 }));
+      sp.scale.set(22, 8.5, 1);
+      return sp;
+    }
+    const lblN = makeDirSprite('北 (N)', '#94a3b8'); lblN.position.set(0, 7, -96);
+
+    // Polaris in Taiwan's northern sky: Azimuth 0° (North, -Z), Altitude = Latitude (23.5°N)
+    const polAltRad = THREE.MathUtils.degToRad(23.5);
+    const polSkyDist = 118;
+    const polSkyPos = new THREE.Vector3(0, Math.sin(polAltRad) * polSkyDist, -Math.cos(polAltRad) * polSkyDist);
+    const skyPolaris = new THREE.Mesh(
+      new THREE.SphereGeometry(1.8, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0xfef9c3 })
+    );
+    skyPolaris.position.copy(polSkyPos);
+    const skyPolarisGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: circleStarTex,
+      color: 0xfde047,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    }));
+    skyPolarisGlow.scale.set(16, 16, 1);
+    skyPolaris.add(skyPolarisGlow);
+    skyScene.add(skyPolaris);
+    const skyPolarisLbl = makeDirSprite('★ 北極星 (23.5°)', '#fef08a');
+    skyPolarisLbl.scale.set(28, 10, 1);
+    skyPolarisLbl.position.copy(polSkyPos).add(new THREE.Vector3(0, 9, 0));
+    skyScene.add(skyPolarisLbl);
+    const lblE = makeDirSprite('東 (E)', '#fbbf24'); lblE.position.set(96, 7, 0);
+    const lblS = makeDirSprite('南 (S)', '#fb7185'); lblS.position.set(0, 7, 96);
+    const lblW = makeDirSprite('西 (W)', '#fb923c'); lblW.position.set(-96, 7, 0);
+    skyScene.add(lblN, lblE, lblS, lblW);
+
+    // ---- Seasonal Sunrise/Sunset Horizon Tick Markers (East & West) ----
+    // At Taiwan latitude 23.5°N, solstice sunrise/sunset azimuth shifts ~25.8° North (summer) or South (winter)
+    function makeSmallLabel(text, color, scaleW = 14, scaleH = 4.2) {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 76;
+      const ctx = c.getContext('2d');
+      ctx.font = 'bold 34px "PingFang TC", "Microsoft JhengHei", sans-serif';
+      ctx.fillStyle = color; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(text, 128, 38);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: 0.9, depthTest: false }));
+      sp.scale.set(scaleW, scaleH, 1);
+      return sp;
+    }
+
+    const shiftRad = THREE.MathUtils.degToRad(25.8);
+    const hR = 96;
+    const seasonHorizonMarks = [
+      { x:  hR * Math.cos(shiftRad), z: -hR * Math.sin(shiftRad), txt: '夏至日出', col: '#fde047' },
+      { x:  hR * Math.cos(shiftRad), z:  hR * Math.sin(shiftRad), txt: '冬至日出', col: '#7dd3fc' },
+      { x: -hR * Math.cos(shiftRad), z: -hR * Math.sin(shiftRad), txt: '夏至日落', col: '#fde047' },
+      { x: -hR * Math.cos(shiftRad), z:  hR * Math.sin(shiftRad), txt: '冬至日落', col: '#7dd3fc' },
+    ];
+    seasonHorizonMarks.forEach(m => {
+      const sp = makeSmallLabel(m.txt, m.col, 14, 4.2);
+      sp.position.set(m.x, 4.5, m.z);
+      skyScene.add(sp);
+    });
+
+    // ---- South Meridian Altitude Ruler (0° / 30° / 60° / 90° Zenith) ----
+    const rulerPts = [];
+    for (let deg = 0; deg <= 90; deg += 2) {
+      const rad = THREE.MathUtils.degToRad(deg);
+      rulerPts.push(new THREE.Vector3(0, Math.sin(rad) * 116, Math.cos(rad) * 116));
+    }
+    skyScene.add(new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(rulerPts),
+      new THREE.LineBasicMaterial({ color: 0xfb7185, transparent: true, opacity: 0.32 })
+    ));
+    [0, 30, 60, 90].forEach(deg => {
+      const rad = THREE.MathUtils.degToRad(deg);
+      const sp = makeSmallLabel(deg === 90 ? '天頂 90°' : `${deg}°`, '#fda4af', 12, 3.6);
+      sp.position.set(4, Math.sin(rad) * 114 + (deg === 0 ? 3 : 0), Math.cos(rad) * 114);
+      skyScene.add(sp);
+    });
+
+    const kStarGeo = new THREE.BufferGeometry();
+    const kStarPos = new Float32Array(1800 * 3);
+    for (let i = 0; i < 1800; i++) {
+      const theta = Math.random() * 2 * Math.PI;
+      const phi = Math.acos(Math.random());
+      kStarPos[i*3] = 180 * Math.sin(phi) * Math.cos(theta);
+      kStarPos[i*3+1] = 180 * Math.cos(phi);
+      kStarPos[i*3+2] = 180 * Math.sin(phi) * Math.sin(theta);
+    }
+    kStarGeo.setAttribute('position', new THREE.BufferAttribute(kStarPos, 3));
+    const kStarMat = new THREE.PointsMaterial({ color: 0xffffff, size: 2.2, map: circleStarTex, transparent: true, opacity: 0.0, depthWrite: false });
+    const kStarPoints = new THREE.Points(kStarGeo, kStarMat);
+    kStarPoints.visible = false; // Removed random background stars so real constellations stand out cleanly
+    skyScene.add(kStarPoints);
+
+    const SKY_DIST = 120;
+    function eqToTopo(H_rad, dec_rad, radius) {
+      const sinAlt = Math.sin(LAT_RAD)*Math.sin(dec_rad) + Math.cos(LAT_RAD)*Math.cos(dec_rad)*Math.cos(H_rad);
+      return new THREE.Vector3(
+        -radius * Math.cos(dec_rad) * Math.sin(H_rad),
+        radius * sinAlt,
+        radius * (Math.sin(LAT_RAD)*Math.cos(dec_rad)*Math.cos(H_rad) - Math.cos(LAT_RAD)*Math.sin(dec_rad))
+      );
+    }
+    function buildDailyArc(decDeg, color, opacity) {
+      const decRad = THREE.MathUtils.degToRad(decDeg);
+      const pts = [];
+      for (let i = 0; i <= 144; i++) {
+        const H = (i / 144) * Math.PI * 2 - Math.PI;
+        const v = eqToTopo(H, decRad, SKY_DIST);
+        if (v.y >= -2) pts.push(v);
+      }
+      return new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(pts),
+        new THREE.LineBasicMaterial({ color, transparent: true, opacity })
+      );
+    }
+    // Group for seasonal reference arcs + labels (can be toggled on/off cleanly)
+    const refArcsGroup = new THREE.Group();
+    skyScene.add(refArcsGroup);
+
+    const arcSummer = buildDailyArc(23.5, 0xfbbf24, 0.55);   // 夏至軌跡
+    const arcEquinox = buildDailyArc(0.0,  0x94a3b8, 0.45);  // 春秋分軌跡
+    const arcWinter = buildDailyArc(-23.5, 0x38bdf8, 0.55);  // 冬至軌跡
+    refArcsGroup.add(arcSummer, arcEquinox, arcWinter);
+
+    // Helper: create small pill label directly attached to a sky arc
+    function makeArcTag(text, color) {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 68;
+      const ctx = c.getContext('2d');
+      ctx.font = 'bold 34px "PingFang TC", "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(2, 6, 23, 0.78)';
+      ctx.fillRect(6, 6, 244, 56);
+      ctx.strokeStyle = color; ctx.lineWidth = 3;
+      ctx.strokeRect(6, 6, 244, 56);
+      ctx.fillStyle = color;
+      ctx.fillText(text, 128, 35);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, opacity: 0.95, depthTest: false }));
+      sp.scale.set(17, 4.5, 1);
+      return sp;
+    }
+
+    // Attach labels on both South-high (noon) and West-setting side so you see them regardless of where you look
+    [
+      { dec: 23.5,  label: '夏至軌跡', color: '#fbbf24' },
+      { dec: 0.0,   label: '春秋分軌跡', color: '#cbd5e1' },
+      { dec: -23.5, label: '冬至軌跡', color: '#38bdf8' }
+    ].forEach(info => {
+      const dRad = THREE.MathUtils.degToRad(info.dec);
+      // Near South-West sky (H = +28°)
+      const tSW = makeArcTag(info.label, info.color);
+      tSW.position.copy(eqToTopo(THREE.MathUtils.degToRad(28), dRad, SKY_DIST));
+      refArcsGroup.add(tSW);
+      // Near West horizon (H = +72°)
+      const tW = makeArcTag(info.label, info.color);
+      tW.position.copy(eqToTopo(THREE.MathUtils.degToRad(72), dRad, SKY_DIST));
+      refArcsGroup.add(tW);
+    });
+
+    // Live current Sun daily arc + moving tag
+    const currentSunArc = buildDailyArc(0.0, 0xfef08a, 0.92);
+    skyScene.add(currentSunArc);
+    const currentArcTag = makeArcTag('今日太陽軌跡', '#fef08a');
+    currentArcTag.scale.set(20, 5.2, 1);
+    skyScene.add(currentArcTag);
+    let lastArcDecDeg = 999;
+
+    const toggleRefArcs = document.getElementById('toggle-ref-arcs');
+    if (toggleRefArcs) {
+      toggleRefArcs.addEventListener('change', (e) => {
+        refArcsGroup.visible = e.target.checked;
+      });
+    }
+
+    const skySunGroup = new THREE.Group();
+    skySunGroup.add(new THREE.Mesh(new THREE.SphereGeometry(4.2, 32, 32), new THREE.MeshBasicMaterial({ color: 0xfff0b3 })));
+    const skySunGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: sunGlowTex,
+      color: 0xffd27d,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false
+    }));
+    skySunGlow.scale.set(28, 28, 1);
+    skySunGroup.add(skySunGlow);
+    skyScene.add(skySunGroup);
+
+    const skyMoonCanvas = document.createElement('canvas'); skyMoonCanvas.width = 256; skyMoonCanvas.height = 256;
+    const skyMoonCtx = skyMoonCanvas.getContext('2d');
+    const skyMoonTex = new THREE.CanvasTexture(skyMoonCanvas);
+    const skyMoonSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: skyMoonTex, transparent: true, depthWrite: false }));
+    skyMoonSprite.scale.set(12.5, 12.5, 1);
+    skyScene.add(skyMoonSprite);
+
+    function drawSkyMoonSprite(angle, isDaylight, isLunarEclipse = false) {
+      const r = 108, cx = 128, cy = 128;
+      skyMoonCtx.clearRect(0, 0, 256, 256);
+
+      if (isLunarEclipse) {
+        // Soft reddish glow halo for Blood Moon in Taiwan's night sky
+        const halo = skyMoonCtx.createRadialGradient(cx, cy, r * 0.65, cx, cy, 126);
+        halo.addColorStop(0, 'rgba(220, 38, 38, 0.55)');
+        halo.addColorStop(1, 'rgba(127, 29, 29, 0)');
+        skyMoonCtx.fillStyle = halo;
+        skyMoonCtx.beginPath(); skyMoonCtx.arc(cx, cy, 126, 0, Math.PI * 2); skyMoonCtx.fill();
+      }
+
+      skyMoonCtx.beginPath(); skyMoonCtx.arc(cx, cy, r, 0, Math.PI * 2);
+      skyMoonCtx.fillStyle = isDaylight ? 'rgba(148,163,184,0.14)' : 'rgba(15,23,42,0.72)'; skyMoonCtx.fill();
+      const waxing = Math.sin(angle) >= 0;
+      skyMoonCtx.save(); skyMoonCtx.beginPath(); skyMoonCtx.arc(cx, cy, r, 0, Math.PI * 2); skyMoonCtx.clip();
+
+      if (isLunarEclipse) {
+        // Rich copper/blood-red radial gradient across the lunar disk
+        const bg = skyMoonCtx.createRadialGradient(cx - 18, cy - 18, 12, cx, cy, r);
+        bg.addColorStop(0, '#f87171');
+        bg.addColorStop(0.55, '#dc2626');
+        bg.addColorStop(1, '#7f1d1d');
+        skyMoonCtx.fillStyle = bg;
+      } else {
+        skyMoonCtx.fillStyle = isDaylight ? 'rgba(248,250,252,0.88)' : '#f8fafc';
+      }
+
+      skyMoonCtx.beginPath();
+      if (waxing) {
+        skyMoonCtx.arc(cx, cy, r, -Math.PI/2, Math.PI/2, false);
+        skyMoonCtx.ellipse(cx, cy, Math.abs(Math.cos(angle))*r, r, 0, Math.PI/2, -Math.PI/2, Math.cos(angle) > 0);
+      } else {
+        skyMoonCtx.arc(cx, cy, r, Math.PI/2, -Math.PI/2, false);
+        skyMoonCtx.ellipse(cx, cy, Math.abs(Math.cos(angle))*r, r, 0, -Math.PI/2, Math.PI/2, Math.cos(angle) > 0);
+      }
+      skyMoonCtx.fill(); skyMoonCtx.restore();
+      skyMoonTex.needsUpdate = true;
+    }
+
+    // =========================================================================
+    // FREE PAN / DRAG CONTROLS FOR TAIWAN SKY MODE
+    // =========================================================================
+    let isSkyDragging = false;
+    let lastSkyX = 0, lastSkyY = 0;
+
+    function skyDragStart(clientX, clientY) {
+      if (currentMode.startsWith('space-')) return;
+      isSkyDragging = true;
+      lastSkyX = clientX;
+      lastSkyY = clientY;
+      renderer.domElement.style.cursor = 'grabbing';
+    }
+
+    function skyDragMove(clientX, clientY) {
+      if (!isSkyDragging || currentMode.startsWith('space-')) return;
+      const dx = clientX - lastSkyX;
+      const dy = clientY - lastSkyY;
+      lastSkyX = clientX;
+      lastSkyY = clientY;
+
+      const sensitivity = 0.22 * (skyCamera.fov / 85);
+      skyYawDeg = (skyYawDeg - dx * sensitivity) % 360;
+      if (skyYawDeg < 0) skyYawDeg += 360;
+      skyPitchDeg = Math.max(-20, Math.min(88, skyPitchDeg + dy * sensitivity));
+    }
+
+    function skyDragEnd() {
+      isSkyDragging = false;
+      renderer.domElement.style.cursor = currentMode.startsWith('space-') ? 'default' : 'grab';
+    }
+
+    renderer.domElement.addEventListener('pointerdown', (e) => skyDragStart(e.clientX, e.clientY));
+    window.addEventListener('pointermove', (e) => skyDragMove(e.clientX, e.clientY));
+    window.addEventListener('pointerup', skyDragEnd);
+    window.addEventListener('pointercancel', skyDragEnd);
+
+    renderer.domElement.addEventListener('wheel', (e) => {
+      if (currentMode.startsWith('space-')) return;
+      e.preventDefault();
+      skyCamera.fov = Math.max(35, Math.min(115, skyCamera.fov + e.deltaY * 0.05));
+      skyCamera.updateProjectionMatrix();
+    }, { passive: false });
+
+    // =========================================================================
+    // SHARED STATE & CONTROLS
+    // =========================================================================
+    const SYNODIC_MONTH = 29.53;
+    let isPlaying = true;
+    let speed = 0.5;
+    let orbitSpeed = 0.0;
+    let lockSeason = true;
+    let earthOrbitAngle = (286 / 365.2422) * Math.PI * 2; // Default to Jan 1 (~286 days after Mar 21 Vernal Equinox)
+    let solarHour = 18.25;
+    let lunarDay = 2.5;
+    let currentMode = 'space-overview';
+
+    const sliderHour = document.getElementById('slider-hour');
+    const sliderLunar = document.getElementById('slider-lunar');
+    const sliderSpeed = document.getElementById('slider-speed');
+    const sliderOrbitSpeed = document.getElementById('slider-orbit-speed');
+    const speedLabel = document.getElementById('speed-label');
+    const orbitSpeedLabel = document.getElementById('orbit-speed-label');
+    const btnPlay = document.getElementById('btn-play');
+    const modeDescEl = document.getElementById('mode-desc');
+
+    btnPlay.addEventListener('click', () => { isPlaying = !isPlaying; btnPlay.textContent = isPlaying ? '暫停' : '播放'; });
+
+    // ---- Calendar Date <-> Earth Orbit Angle (0° = Vernal Equinox ~Mar 21) ----
+    const inputDate = document.getElementById('input-date');
+    const twDateEl = document.getElementById('tw-date');
+
+    function getDayOfYear(dateObj) {
+      const start = new Date(dateObj.getFullYear(), 0, 0);
+      const diff = dateObj - start;
+      return Math.floor(diff / 86400000);
+    }
+
+    function dateToOrbitAngleRad(dateStr) {
+      if (!dateStr) return 0;
+      const parts = dateStr.split('-').map(Number);
+      if (parts.length !== 3) return 0;
+      const d = new Date(parts[0], parts[1] - 1, parts[2]);
+      const doy = getDayOfYear(d);
+      const vernalDoy = 80; // ~March 21
+      let delta = (doy - vernalDoy) % 365.2422;
+      if (delta < 0) delta += 365.2422;
+      return (delta / 365.2422) * Math.PI * 2;
+    }
+
+    function orbitAngleRadToDateStr(rad, year = 2026) {
+      let deg = THREE.MathUtils.radToDeg(rad) % 360;
+      if (deg < 0) deg += 360;
+      const daysSinceVernal = (deg / 360) * 365.2422;
+      const base = new Date(year, 2, 21); // March 21
+      base.setDate(base.getDate() + Math.round(daysSinceVernal));
+      const y = base.getFullYear();
+      const m = String(base.getMonth() + 1).padStart(2, '0');
+      const d = String(base.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    if (inputDate) {
+      inputDate.addEventListener('change', (e) => {
+        if (toggleSolarEclipse) toggleSolarEclipse.checked = false;
+        if (toggleLunarEclipse) toggleLunarEclipse.checked = false;
+        clearEclipseState();
+        earthOrbitAngle = dateToOrbitAngleRad(e.target.value);
+      });
+    }
+
+    sliderHour.addEventListener('input', e => solarHour = parseFloat(e.target.value));
+    sliderLunar.addEventListener('input', e => lunarDay = parseFloat(e.target.value));
+    sliderSpeed.addEventListener('input', e => { speed = parseFloat(e.target.value); speedLabel.textContent = speed.toFixed(1) + 'x'; });
+    sliderOrbitSpeed.addEventListener('input', e => {
+      orbitSpeed = parseFloat(e.target.value);
+      orbitSpeedLabel.textContent = orbitSpeed.toFixed(1) + 'x';
+      if (orbitSpeed > 0 && lockSeason) {
+        lockSeason = false;
+        if (toggleLockSeason) toggleLockSeason.checked = false;
+      }
+    });
+
+    // Lock season / realistic orbit toggle
+    const toggleLockSeason = document.getElementById('toggle-lock-season');
+    if (toggleLockSeason) {
+      toggleLockSeason.addEventListener('change', (e) => {
+        lockSeason = e.target.checked;
+        if (lockSeason) {
+          orbitSpeed = 0.0;
+          sliderOrbitSpeed.value = 0.0;
+          orbitSpeedLabel.textContent = '0.0x';
+        }
+      });
+    }
+
+    // Moon orbital inclination (5.1°) toggle
+    const toggleMoonInc = document.getElementById('toggle-moon-inc');
+    if (toggleMoonInc) {
+      toggleMoonInc.addEventListener('change', (e) => {
+        moonOrbitGroup.rotation.x = e.target.checked ? THREE.MathUtils.degToRad(5.1) : 0;
+      });
+    }
+
+    // Seasonal markers & labels visibility toggle
+    const toggleSeasonLabels = document.getElementById('toggle-season-labels');
+    if (toggleSeasonLabels) {
+      toggleSeasonLabels.addEventListener('change', (e) => {
+        seasonMarkersGroup.visible = e.target.checked;
+      });
+    }
+
+    // Mobile-friendly collapsible bottom panel
+    const btnTogglePanel = document.getElementById('btn-toggle-panel');
+    const panelBody = document.getElementById('panel-body');
+    let panelCollapsed = false;
+    if (btnTogglePanel && panelBody) {
+      btnTogglePanel.addEventListener('click', () => {
+        panelCollapsed = !panelCollapsed;
+        if (panelCollapsed) {
+          panelBody.classList.add('hidden');
+          btnTogglePanel.textContent = '展開 ▲';
+        } else {
+          panelBody.classList.remove('hidden');
+          btnTogglePanel.textContent = '收合 ▼';
+        }
+      });
+    }
+
+    const viewBtns = document.querySelectorAll('.view-btn');
+    viewBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        viewBtns.forEach(b => b.classList.remove('btn-active'));
+        btn.classList.add('btn-active');
+        currentMode = btn.dataset.mode;
+
+        if (currentMode === 'space-overview') {
+          spaceCamera.position.set(0, 48, 86);
+          controls.target.set(0, 0, 0);
+          controls.enabled = true;
+          renderer.domElement.style.cursor = 'default';
+          const leg = document.getElementById('arc-legend'); if (leg) { leg.classList.add('hidden'); leg.classList.remove('flex'); }
+          modeDescEl.innerHTML = '<b>太陽系全景</b>：拖曳旋轉、滾輪縮放。地球採用 4096×2048 超高解析度板塊與地形凹凸，由西向東自轉並繞太陽公轉。';
+        } else if (currentMode === 'space-top') {
+          spaceCamera.position.set(0, 118, 0.2);
+          controls.target.set(0, 0, 0);
+          controls.enabled = true;
+          renderer.domElement.style.cursor = 'default';
+          const leg = document.getElementById('arc-legend'); if (leg) { leg.classList.add('hidden'); leg.classList.remove('flex'); }
+          modeDescEl.innerHTML = '<b>北極俯視</b>：地球自轉與公轉、月球公轉皆為<b>逆時針</b>方向。';
+        } else if (currentMode === 'space-follow') {
+          controls.enabled = true;
+          renderer.domElement.style.cursor = 'default';
+          const leg = document.getElementById('arc-legend'); if (leg) { leg.classList.add('hidden'); leg.classList.remove('flex'); }
+          modeDescEl.innerHTML = '<b>跟隨地球</b>：鏡頭鎖定在地球旁，可拉近清楚檢視各洲板塊與台灣位置。';
+        } else {
+          controls.enabled = false;
+          renderer.domElement.style.cursor = 'grab';
+          if (currentMode === 'sky-wide') { skyYawDeg = 180; skyPitchDeg = 28; skyCamera.fov = 98; }
+          else if (currentMode === 'sky-east') { skyYawDeg = 90; skyPitchDeg = 18; skyCamera.fov = 68; }
+          else if (currentMode === 'sky-south') { skyYawDeg = 180; skyPitchDeg = 28; skyCamera.fov = 72; }
+          else if (currentMode === 'sky-west') { skyYawDeg = 270; skyPitchDeg = 18; skyCamera.fov = 68; }
+          skyCamera.updateProjectionMatrix();
+          const leg = document.getElementById('arc-legend'); if (leg) { leg.classList.remove('hidden'); leg.classList.add('flex'); }
+          modeDescEl.innerHTML = '<b>台灣地平線看天空</b>：可直接用滑鼠或手指<b>上下左右拖曳平移視角</b>，滾輪可縮放視野。';
+        }
+      });
+    });
+
+    document.querySelectorAll('.preset-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (toggleSolarEclipse) toggleSolarEclipse.checked = false;
+        if (toggleLunarEclipse) toggleLunarEclipse.checked = false;
+        clearEclipseState();
+        lunarDay = parseFloat(btn.dataset.day);
+        solarHour = parseFloat(btn.dataset.hour);
+        sliderLunar.value = lunarDay;
+        sliderHour.value = solarHour;
+      });
+    });
+
+    let eclipseMode = null; // null | 'solar' | 'lunar'
+
+    document.querySelectorAll('.season-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (toggleSolarEclipse) toggleSolarEclipse.checked = false;
+        if (toggleLunarEclipse) toggleLunarEclipse.checked = false;
+        clearEclipseState();
+        earthOrbitAngle = THREE.MathUtils.degToRad(parseFloat(btn.dataset.orbit));
+        if (inputDate) inputDate.value = orbitAngleRadToDateStr(earthOrbitAngle);
+      });
+    });
+
+    // Checkbox-based Eclipse Toggles: mutually exclusive, auto-hide shadow cones when unchecked
+    const toggleSolarEclipse = document.getElementById('toggle-solar-eclipse');
+    const toggleLunarEclipse = document.getElementById('toggle-lunar-eclipse');
+
+    function clearEclipseState() {
+      eclipseMode = null;
+      earthShadowCone.visible = false;
+      moonShadowCone.visible = false;
+      // Restore normal 5.1° lunar orbital inclination
+      moonOrbitGroup.rotation.x = THREE.MathUtils.degToRad(5.1);
+      if (toggleMoonInc) toggleMoonInc.checked = true;
+    }
+
+    if (toggleSolarEclipse) {
+      toggleSolarEclipse.addEventListener('change', (e) => {
+        if (e.target.checked) {
+          if (toggleLunarEclipse) toggleLunarEclipse.checked = false;
+          eclipseMode = 'solar';
+          isPlaying = false;
+          btnPlay.textContent = '播放';
+          lunarDay = 0.0;
+          solarHour = 12.0; // Taiwan noon faces the Sun directly
+          sliderLunar.value = lunarDay;
+          sliderHour.value = solarHour;
+          moonOrbitGroup.rotation.x = 0;
+          if (toggleMoonInc) toggleMoonInc.checked = false;
+        } else {
+          clearEclipseState();
+        }
+      });
+    }
+
+    if (toggleLunarEclipse) {
+      toggleLunarEclipse.addEventListener('change', (e) => {
+        if (e.target.checked) {
+          if (toggleSolarEclipse) toggleSolarEclipse.checked = false;
+          eclipseMode = 'lunar';
+          isPlaying = false;
+          btnPlay.textContent = '播放';
+          lunarDay = 14.76; // Full Moon (syzygy)
+          solarHour = 0.0;  // Taiwan midnight faces the Full Moon
+          sliderLunar.value = lunarDay;
+          sliderHour.value = solarHour;
+          moonOrbitGroup.rotation.x = 0;
+          if (toggleMoonInc) toggleMoonInc.checked = false;
+        } else {
+          clearEclipseState();
+        }
+      });
+    }
+
+    // Mini Phase Window
+    const phaseCanvas = document.getElementById('phase-canvas');
+    const pCtx = phaseCanvas.getContext('2d');
+    const phaseNameEl = document.getElementById('phase-name');
+    const phaseIllumEl = document.getElementById('phase-illum');
+    const phaseDescEl = document.getElementById('phase-desc');
+    const lunarDayBadge = document.getElementById('lunar-day-badge');
+
+    function updatePhaseWindow(angle, isLunarEclipse = false) {
+      const r = 42, cx = 48, cy = 48;
+      pCtx.clearRect(0, 0, 96, 96);
+      pCtx.beginPath(); pCtx.arc(cx, cy, r, 0, Math.PI * 2); pCtx.fillStyle = '#0f172a'; pCtx.fill();
+      const illum = (1 - Math.cos(angle)) / 2;
+      const waxing = Math.sin(angle) >= 0;
+      pCtx.save(); pCtx.beginPath(); pCtx.arc(cx, cy, r, 0, Math.PI * 2); pCtx.clip();
+      if (isLunarEclipse) {
+        const bg = pCtx.createRadialGradient(cx - 8, cy - 8, 6, cx, cy, r);
+        bg.addColorStop(0, '#f87171');
+        bg.addColorStop(0.55, '#dc2626');
+        bg.addColorStop(1, '#7f1d1d');
+        pCtx.fillStyle = bg;
+      } else {
+        pCtx.fillStyle = '#f8fafc';
+      }
+      pCtx.beginPath();
+      if (waxing) {
+        pCtx.arc(cx, cy, r, -Math.PI/2, Math.PI/2, false);
+        pCtx.ellipse(cx, cy, Math.abs(Math.cos(angle))*r, r, 0, Math.PI/2, -Math.PI/2, Math.cos(angle) > 0);
+      } else {
+        pCtx.arc(cx, cy, r, Math.PI/2, -Math.PI/2, false);
+        pCtx.ellipse(cx, cy, Math.abs(Math.cos(angle))*r, r, 0, -Math.PI/2, Math.PI/2, Math.cos(angle) > 0);
+      }
+      pCtx.fill(); pCtx.restore();
+
+      const dayNum = Math.floor(lunarDay) + 1;
+      lunarDayBadge.textContent = `農曆 ${dayNum > 30 ? 30 : dayNum}`;
+      phaseIllumEl.textContent = `受光 ${Math.round(illum * 100)}%`;
+
+      let name = '殘月', desc = '日出前在東方低空先行升起，左緣微亮。';
+      if (lunarDay < 1.2 || lunarDay > 28.3) { name = '新月（朔）'; desc = '日與月同升同落，暗面朝向地球。'; }
+      else if (lunarDay < 6.4) { name = '眉月'; desc = '傍晚在西方低空跟隨夕陽落下，右緣微亮。'; }
+      else if (lunarDay < 8.4) { name = '上弦月'; desc = '傍晚在南邊高空，右半邊亮。'; }
+      else if (lunarDay < 13.7) { name = '盈凸月'; desc = '日落時月亮已在東南方高掛。'; }
+      else if (lunarDay < 15.9) { name = '滿月（望）'; desc = '太陽西下時滿月東升，兩者相差約 180°。'; }
+      else if (lunarDay < 21.1) { name = '虧凸月'; desc = '滿月過後，亮面從右側開始變暗。'; }
+      else if (lunarDay < 23.2) { name = '下弦月'; desc = '半夜東升、清晨在南邊高空，左半邊亮。'; }
+      if (isLunarEclipse) {
+        phaseNameEl.textContent = '月全食（血月）';
+        phaseDescEl.textContent = '月球完全進入地球本影，大氣折射紅光使滿月呈暗銅紅色。';
+      } else {
+        phaseNameEl.textContent = name;
+        phaseDescEl.textContent = desc;
+      }
+    }
+
+    // Telemetry Elements
+    const twTimeEl = document.getElementById('tw-time');
+    const sunInfoEl = document.getElementById('sun-info');
+    const moonInfoEl = document.getElementById('moon-info');
+    const elongInfoEl = document.getElementById('elong-info');
+    const earthOrbitInfoEl = document.getElementById('earth-orbit-info');
+
+    function vecToAltAz(v) {
+      const n = v.clone().normalize();
+      const altDeg = THREE.MathUtils.radToDeg(Math.asin(THREE.MathUtils.clamp(n.y, -1, 1)));
+      let azDeg = THREE.MathUtils.radToDeg(Math.atan2(n.x, -n.z));
+      if (azDeg < 0) azDeg += 360;
+      const dirs = ['北', '東北', '東', '東南', '南', '西南', '西', '西北'];
+      return { altDeg, azDeg, dirText: dirs[Math.round(azDeg / 45) % 8] };
+    }
+
+    const cDay = new THREE.Color(0x38bdf8), cSunset = new THREE.Color(0x9a3412), cNight = new THREE.Color(0x020617);
+    const cGDay = new THREE.Color(0x14532d), cGNight = new THREE.Color(0x050811);
+    const cMDay = new THREE.Color(0x1e293b), cMNight = new THREE.Color(0x030712);
+
+
+    // =========================================================================
+    // REAL-TIME CONSTELLATION MAPPING FOR TAIWAN HORIZON (RA/Dec -> LST -> Alt/Az)
+    //   27 constellations: Circumpolar, Seasonal highlights, Full 12 Zodiac, Canopus
+    // =========================================================================
+    const CONST_R = 165;
+    const constGroup = new THREE.Group();
+    skyScene.add(constGroup);
+
+    let constMode = 'all'; // 'all' | 'main' | 'zodiac' | 'none'
+    const constModeBtns = document.querySelectorAll('.const-mode-btn');
+    constModeBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        constModeBtns.forEach(b => b.classList.remove('btn-active'));
+        btn.classList.add('btn-active');
+        constMode = btn.dataset.constMode;
+      });
+    });
+
+    function makeConstLabelSprite(text, color = '#93c5fd', scaleW = 24, scaleH = 7.2) {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.font = 'bold 54px "PingFang TC", "Microsoft JhengHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineWidth = 10;
+      ctx.strokeStyle = 'rgba(2, 6, 23, 0.92)';
+      ctx.strokeText(text, 256, 64);
+      ctx.shadowColor = 'rgba(2,6,23,0.95)';
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = color;
+      ctx.fillText(text, 256, 64);
+      const tex = new THREE.CanvasTexture(c);
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0.96, depthTest: false });
+      const sp = new THREE.Sprite(mat);
+      sp.scale.set(scaleW, scaleH, 1);
+      return sp;
+    }
+
+    // Star catalog: [RA hours, Dec deg]
+    const CONSTELLATIONS = [
+      // --- Circumpolar (北方拱極) ---
+      { name: '北斗七星 (大熊座)', zodiac: false, color: 0x7dd3fc, stars: [
+        [11.06, 61.75],[11.03, 56.38],[11.90, 53.70],[12.26, 57.03],[12.90, 55.96],[13.40, 54.93],[13.79, 49.31]
+      ], edges: [[0,1],[1,2],[2,3],[3,0],[3,4],[4,5],[5,6]], labelIdx: 3 },
+      { name: '仙后座', zodiac: false, color: 0x7dd3fc, stars: [
+        [0.15, 59.15],[0.68, 56.54],[0.95, 60.72],[1.43, 60.24],[1.91, 63.67]
+      ], edges: [[0,1],[1,2],[2,3],[3,4]], labelIdx: 2 },
+      { name: '小熊座 (北極星)', zodiac: false, color: 0xfef08a, stars: [
+        [2.53, 89.26],[17.54, 86.59],[16.77, 82.04],[15.73, 77.79],[15.35, 71.83],[14.85, 74.16],[16.29, 75.76]
+      ], edges: [[0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,3]], labelIdx: 4 },
+
+      // --- Winter Highlights (冬季大六邊形 + 獵戶座 + 天狼星) ---
+      { name: '獵戶座', zodiac: false, color: 0x93c5fd, stars: [
+        [5.92, 7.41],[5.42, 6.35],[5.60, -1.94],[5.53, -1.20],[5.47, -0.30],[5.24, -8.20],[5.80, -9.67]
+      ], edges: [[0,1],[1,4],[0,2],[4,3],[3,2],[4,5],[2,6],[5,6]], labelIdx: 3 },
+      { name: '大犬座 (天狼星)', zodiac: false, color: 0xe0f2fe, stars: [
+        [6.75, -16.72],[6.38, -17.96],[7.14, -26.39],[7.40, -29.30],[7.05, -23.83]
+      ], edges: [[1,0],[0,4],[4,2],[2,3]], labelIdx: 0 },
+      { name: '小犬座 (南河三)', zodiac: false, color: 0xbfdbfe, stars: [
+        [7.66, 5.23],[7.45, 8.29]
+      ], edges: [[0,1]], labelIdx: 0 },
+      { name: '御夫座 (五車二)', zodiac: false, color: 0xfde68a, stars: [
+        [5.28, 46.00],[5.99, 44.95],[5.99, 37.21],[5.44, 28.61],[4.95, 33.17]
+      ], edges: [[0,1],[1,2],[2,3],[3,4],[4,0]], labelIdx: 0 },
+      { name: '船底座 (老人星)', zodiac: false, color: 0xfef3c7, stars: [
+        [6.40, -52.70]
+      ], edges: [], labelIdx: 0 },
+
+      // --- Spring Highlights (春季大三角 / 大鑽石) ---
+      { name: '牧夫座 (大角星)', zodiac: false, color: 0xfdba74, stars: [
+        [14.26, 19.18],[14.75, 27.07],[15.03, 40.39],[14.53, 38.31],[13.91, 18.40]
+      ], edges: [[4,0],[0,1],[1,2],[2,3],[3,0]], labelIdx: 0 },
+      { name: '獵犬座 (常陳一)', zodiac: false, color: 0xcbd5e1, stars: [
+        [12.93, 38.32],[12.56, 41.36]
+      ], edges: [[0,1]], labelIdx: 0 },
+      { name: '長蛇座 (星宿一)', zodiac: false, color: 0xa5b4fc, stars: [
+        [8.63, 6.42],[8.84, 3.40],[9.46, -8.66],[10.10, -12.35],[11.55, -31.86],[13.32, -23.17]
+      ], edges: [[0,1],[1,2],[2,3],[3,4],[4,5]], labelIdx: 2 },
+
+      // --- Summer Highlights (夏季大三角 & 銀河帶) ---
+      { name: '天琴座 (織女星)', zodiac: false, color: 0xbae6fd, stars: [
+        [18.62, 38.78],[18.74, 39.67],[18.83, 33.36],[18.98, 32.69],[18.91, 36.90]
+      ], edges: [[0,1],[0,4],[4,2],[2,3],[3,4]], labelIdx: 0 },
+      { name: '天鷹座 (牛郎星)', zodiac: false, color: 0xbae6fd, stars: [
+        [19.85, 8.87],[19.77, 10.61],[19.92, 6.41],[19.09, 13.86],[20.19, -0.82]
+      ], edges: [[1,0],[0,2],[0,3],[0,4]], labelIdx: 0 },
+      { name: '天鵝座 (天津四)', zodiac: false, color: 0x7dd3fc, stars: [
+        [20.69, 45.28],[20.37, 40.26],[19.51, 27.96],[19.75, 45.13],[20.77, 33.97]
+      ], edges: [[0,1],[1,2],[3,1],[1,4]], labelIdx: 1 },
+      { name: '北冕座', zodiac: false, color: 0xe2e8f0, stars: [
+        [15.46, 29.11],[15.58, 26.71],[15.71, 26.30],[15.83, 26.07],[15.96, 26.88],[16.02, 29.85]
+      ], edges: [[0,1],[1,2],[2,3],[3,4],[4,5]], labelIdx: 1 },
+
+      // --- Autumn Highlights (秋季四邊形 & 仙女/英仙/南魚) ---
+      { name: '飛馬座 (秋季四邊形)', zodiac: false, color: 0xc4b5fd, stars: [
+        [23.08, 15.21],[23.06, 28.08],[0.14, 29.09],[0.22, 15.18]
+      ], edges: [[0,1],[1,2],[2,3],[3,0]], labelIdx: 1 },
+      { name: '仙女座', zodiac: false, color: 0xc4b5fd, stars: [
+        [0.14, 29.09],[0.66, 30.86],[1.16, 35.62],[2.06, 42.33]
+      ], edges: [[0,1],[1,2],[2,3]], labelIdx: 2 },
+      { name: '英仙座', zodiac: false, color: 0x93c5fd, stars: [
+        [3.14, 40.96],[3.41, 49.86],[3.72, 47.79],[3.96, 40.01],[3.90, 31.88]
+      ], edges: [[0,1],[1,2],[2,3],[3,4]], labelIdx: 1 },
+      { name: '南魚座 (北落師門)', zodiac: false, color: 0xa5f3fc, stars: [
+        [22.96, -29.62]
+      ], edges: [], labelIdx: 0 },
+
+      // --- Full 12 Zodiac Constellations (黃道十二星座) ---
+      { name: '♈ 白羊座', zodiac: true, color: 0xfcd34d, stars: [[1.91, 20.81],[2.12, 23.46],[2.83, 27.26]], edges: [[0,1],[1,2]], labelIdx: 1 },
+      { name: '♉ 金牛座 (畢宿五)', zodiac: true, color: 0xfcd34d, stars: [[4.60, 16.51],[4.48, 15.63],[4.33, 15.63],[5.44, 28.61],[5.63, 21.14],[3.79, 24.11]], edges: [[0,1],[1,2],[0,4],[2,3],[2,5]], labelIdx: 0 },
+      { name: '♊ 雙子座', zodiac: true, color: 0xfcd34d, stars: [[7.58, 31.89],[7.76, 28.03],[6.63, 16.40],[7.07, 20.57],[6.25, 22.51]], edges: [[0,1],[0,4],[4,2],[1,3],[3,2]], labelIdx: 1 },
+      { name: '♋ 巨蟹座', zodiac: true, color: 0xfcd34d, stars: [[8.97, 11.86],[8.78, 18.15],[8.72, 21.47],[8.27, 9.19]], edges: [[3,0],[0,1],[1,2]], labelIdx: 1 },
+      { name: '♌ 獅子座 (軒轅十四)', zodiac: true, color: 0xfcd34d, stars: [[10.14, 11.97],[10.12, 16.76],[10.33, 19.84],[9.76, 23.77],[11.24, 20.52],[11.82, 14.57]], edges: [[0,1],[1,2],[2,3],[2,4],[4,5],[5,0]], labelIdx: 0 },
+      { name: '♍ 室女座 (角宿一)', zodiac: true, color: 0xfcd34d, stars: [[13.42, -11.16],[12.70, -1.45],[12.33, -0.67],[11.84, 1.76],[13.04, 10.96],[13.58, -0.60]], edges: [[0,5],[5,1],[1,2],[2,3],[1,4]], labelIdx: 0 },
+      { name: '♎ 天秤座', zodiac: true, color: 0xfcd34d, stars: [[14.85, -16.04],[15.28, -9.38],[15.59, -14.79],[15.07, -25.28]], edges: [[0,1],[1,2],[2,3],[3,0]], labelIdx: 1 },
+      { name: '♏ 天蠍座 (心宿二)', zodiac: true, color: 0xfb923c, stars: [[16.01, -22.62],[15.98, -26.11],[16.49, -26.43],[16.84, -34.29],[16.87, -38.05],[17.56, -37.10],[17.62, -43.00]], edges: [[0,2],[1,2],[2,3],[3,4],[4,5],[5,6]], labelIdx: 2 },
+      { name: '♐ 人馬座 (南斗六星)', zodiac: true, color: 0xfcd34d, stars: [[18.09, -30.42],[18.35, -34.38],[18.47, -25.42],[18.92, -26.30],[19.04, -29.88],[18.35, -29.83]], edges: [[0,1],[1,5],[5,0],[5,2],[2,3],[3,4],[4,5]], labelIdx: 3 },
+      { name: '♑ 摩羯座', zodiac: true, color: 0xfcd34d, stars: [[20.29, -12.51],[20.35, -14.78],[21.44, -16.66],[21.78, -16.13]], edges: [[0,1],[1,2],[2,3],[3,0]], labelIdx: 1 },
+      { name: '♒ 寶瓶座', zodiac: true, color: 0xfcd34d, stars: [[21.53, -5.57],[22.10, -0.32],[22.36, -1.39],[22.88, -7.58]], edges: [[0,1],[1,2],[2,3]], labelIdx: 1 },
+      { name: '♓ 雙魚座', zodiac: true, color: 0xfcd34d, stars: [[23.38, 3.28],[0.02, 6.86],[0.81, 7.58],[2.03, 2.76],[1.52, 15.35]], edges: [[0,1],[1,2],[2,3],[3,4]], labelIdx: 2 }
+    ];
+
+    // Build Three.js objects for each constellation (points, lines, label sprite)
+    const constEntries = CONSTELLATIONS.map(c => {
+      const nStars = c.stars.length;
+      const starGeo = new THREE.BufferGeometry();
+      starGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(nStars * 3), 3));
+      const starMat = new THREE.PointsMaterial({
+        color: c.color,
+        size: c.zodiac ? 3.8 : 4.2,
+        map: circleStarTex,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false
+      });
+      const points = new THREE.Points(starGeo, starMat);
+      constGroup.add(points);
+
+      const lineGeo = new THREE.BufferGeometry();
+      lineGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(c.edges.length * 2 * 3), 3));
+      const lineMat = new THREE.LineBasicMaterial({
+        color: c.color,
+        transparent: true,
+        opacity: c.zodiac ? 0.36 : 0.48
+      });
+      const lines = new THREE.LineSegments(lineGeo, lineMat);
+      constGroup.add(lines);
+
+      const label = makeConstLabelSprite(c.name, c.zodiac ? '#fde68a' : '#bae6fd', c.name.length > 6 ? 34 : 25, 7.2);
+      constGroup.add(label);
+
+      return { data: c, points, lines, label, starMat, lineMat };
+    });
+
+    function updateConstellations(earthOrbitRad, solarHourVal, sunAltDeg) {
+      const showMain = (constMode === 'all' || constMode === 'main');
+      const showZodiac = (constMode === 'all' || constMode === 'zodiac');
+
+      // Fade constellations smoothly as night falls (fully visible when sun alt <= -6°)
+      let nightFactor = 0;
+      if (sunAltDeg <= -6) nightFactor = 1.0;
+      else if (sunAltDeg < 2) nightFactor = (2 - sunAltDeg) / 8;
+
+      if (nightFactor <= 0.01) {
+        constGroup.visible = false;
+        return;
+      }
+      constGroup.visible = true;
+
+      // Local Sidereal Time (hours): at Vernal Equinox (orbitAngle=0), solarHour=12 => LST=0h
+      const lstHours = ( (earthOrbitRad / (Math.PI * 2)) * 24 + (solarHourVal - 12) + 24 ) % 24;
+
+      constEntries.forEach(entry => {
+        const { data, points, lines, label, starMat, lineMat } = entry;
+        const vis = data.zodiac ? showZodiac : showMain;
+        if (!vis) {
+          points.visible = false;
+          lines.visible = false;
+          label.visible = false;
+          return;
+        }
+
+        const pArr = points.geometry.attributes.position.array;
+        const starVecs = [];
+        let anyAbove = false;
+        for (let i = 0; i < data.stars.length; i++) {
+          const [raH, decD] = data.stars[i];
+          const H_rad = ((lstHours - raH) / 12) * Math.PI;
+          const v = eqToTopo(H_rad, THREE.MathUtils.degToRad(decD), CONST_R);
+          starVecs.push(v);
+          pArr[i * 3] = v.x;
+          pArr[i * 3 + 1] = v.y;
+          pArr[i * 3 + 2] = v.z;
+          if (v.y > 2) anyAbove = true;
+        }
+        points.geometry.attributes.position.needsUpdate = true;
+
+        const lArr = lines.geometry.attributes.position.array;
+        for (let e = 0; e < data.edges.length; e++) {
+          const [a, b] = data.edges[e];
+          const va = starVecs[a], vb = starVecs[b];
+          lArr[e * 6] = va.x; lArr[e * 6 + 1] = va.y; lArr[e * 6 + 2] = va.z;
+          lArr[e * 6 + 3] = vb.x; lArr[e * 6 + 4] = vb.y; lArr[e * 6 + 5] = vb.z;
+        }
+        lines.geometry.attributes.position.needsUpdate = true;
+
+        const lblVec = starVecs[data.labelIdx || 0];
+        label.position.set(lblVec.x, lblVec.y + 7.2, lblVec.z);
+
+        points.visible = anyAbove;
+        lines.visible = anyAbove && data.edges.length > 0;
+        label.visible = anyAbove && lblVec.y > 2;
+
+        starMat.opacity = 0.95 * nightFactor;
+        lineMat.opacity = (data.zodiac ? 0.36 : 0.48) * nightFactor;
+        label.material.opacity = 0.90 * nightFactor;
+      });
+    }
+
+    const prevEarthPos = new THREE.Vector3(Math.cos(earthOrbitAngle) * EARTH_ORBIT_R, 0, -Math.sin(earthOrbitAngle) * EARTH_ORBIT_R);
+    const earthWorldPos = new THREE.Vector3();
+    const moonWorldPos = new THREE.Vector3();
+    const clock = new THREE.Clock();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = clock.getDelta();
+
+      if (isPlaying) {
+        if (speed > 0) {
+          solarHour = (solarHour + dt * speed * 1.4) % 24;
+          lunarDay = (lunarDay + (dt * speed * 1.4) / 24) % SYNODIC_MONTH;
+          sliderHour.value = solarHour;
+          sliderLunar.value = lunarDay;
+        }
+        if (!lockSeason && orbitSpeed > 0) {
+          earthOrbitAngle = (earthOrbitAngle + dt * orbitSpeed * 0.25) % (Math.PI * 2);
+        }
+      }
+
+      // ---- Update Space Scene ----
+      const ex = Math.cos(earthOrbitAngle) * EARTH_ORBIT_R;
+      const ez = -Math.sin(earthOrbitAngle) * EARTH_ORBIT_R;
+      const dX = ex - prevEarthPos.x, dZ = ez - prevEarthPos.z;
+      earthSystemGroup.position.set(ex, 0, ez);
+      prevEarthPos.set(ex, 0, ez);
+
+      const sunAngleFromEarth = Math.atan2(ez, ex);
+      earth.rotation.y = (Math.PI - sunAngleFromEarth) - LON_BASE + ((solarHour - 12) / 12) * Math.PI;
+
+      const phaseAngle = (lunarDay / SYNODIC_MONTH) * Math.PI * 2;
+      const moonAngleWorld = (sunAngleFromEarth + Math.PI) - phaseAngle;
+      moon.position.set(Math.cos(moonAngleWorld) * MOON_ORBIT_R, 0, Math.sin(moonAngleWorld) * MOON_ORBIT_R);
+      moon.lookAt(ex, 0, ez);
+
+      earthSystemGroup.getWorldPosition(earthWorldPos);
+      moon.getWorldPosition(moonWorldPos);
+
+      const mAttr = earthMoonLine.geometry.attributes.position;
+      mAttr.setXYZ(0, earthWorldPos.x, earthWorldPos.y, earthWorldPos.z);
+      mAttr.setXYZ(1, moonWorldPos.x, moonWorldPos.y, moonWorldPos.z);
+      mAttr.needsUpdate = true; earthMoonLine.computeLineDistances();
+
+      const sAttr = earthSunLine.geometry.attributes.position;
+      sAttr.setXYZ(0, earthWorldPos.x, earthWorldPos.y, earthWorldPos.z);
+      sAttr.setXYZ(1, 0, 0, 0);
+      sAttr.needsUpdate = true; earthSunLine.computeLineDistances();
+
+      // Orient Earth & Moon Umbra Shadow Cones away from the Sun
+      const dirFromSunEarth = earthWorldPos.clone().normalize();
+      earthShadowCone.position.copy(earthWorldPos);
+      earthShadowCone.lookAt(earthWorldPos.clone().add(dirFromSunEarth));
+
+      const dirFromSunMoon = moonWorldPos.clone().normalize();
+      moonShadowCone.position.copy(moonWorldPos);
+      moonShadowCone.lookAt(moonWorldPos.clone().add(dirFromSunMoon));
+
+      // Strictly tie eclipse visuals & shadow cones to the checkbox toggles
+      const inSolarEclipse = (eclipseMode === 'solar');
+      const inLunarEclipse = (eclipseMode === 'lunar');
+
+      // Show shadow cones ONLY when a Lunar or Solar eclipse is occurring; hide completely otherwise
+      if (inLunarEclipse) {
+        moon.material.color.setHex(0xef4444);
+        moon.material.emissive.setHex(0x7f1d1d);
+        moon.material.emissiveIntensity = 0.68;
+        earthShadowCone.visible = true;
+        earthShadowMat.color.setHex(0x7f1d1d);
+        earthShadowMat.opacity = 0.40;
+        earthShadowWire.material.color.setHex(0xf87171);
+        earthShadowWire.material.opacity = 0.70;
+        moonShadowCone.visible = false;
+      } else if (inSolarEclipse) {
+        moon.material.color.setHex(0xffffff);
+        moon.material.emissive.setHex(0x000000);
+        moon.material.emissiveIntensity = 0.0;
+        moonShadowCone.visible = true;
+        moonShadowMat.color.setHex(0x92400e);
+        moonShadowMat.opacity = 0.48;
+        moonShadowWire.material.color.setHex(0xfde047);
+        moonShadowWire.material.opacity = 0.85;
+        earthShadowCone.visible = false; // Hide Earth's cone so only the Moon's cone hitting Earth is shown
+      } else {
+        moon.material.color.setHex(0xffffff);
+        moon.material.emissive.setHex(0x000000);
+        moon.material.emissiveIntensity = 0.0;
+        earthShadowCone.visible = false;
+        moonShadowCone.visible = false;
+      }
+
+      const eclipseBadge = document.getElementById('eclipse-badge');
+      if (eclipseBadge) {
+        if (inSolarEclipse) {
+          eclipseBadge.textContent = '🌑 日食（新月・交點共線，本影掃過台灣）';
+          eclipseBadge.className = 'mt-1.5 px-2 py-1 rounded-lg text-center font-bold text-[11px] bg-amber-500/25 border border-amber-400/70 text-amber-200';
+        } else if (inLunarEclipse) {
+          eclipseBadge.textContent = '🩸 月全食（滿月・血月進入地球本影）';
+          eclipseBadge.className = 'mt-1.5 px-2 py-1 rounded-lg text-center font-bold text-[11px] bg-rose-500/25 border border-rose-400/70 text-rose-200';
+        } else {
+          eclipseBadge.className = 'hidden';
+        }
+      }
+
+
+
+      // ---- Update Taiwan Sky Scene (now with real seasonal solar declination!) ----
+      // Earth's axial tilt is +23.5° along +Z rotation. With orbitAngle:
+      // 0° = Vernal Equinox (0°), 90° = Summer Solstice (+23.5°), 180° = Autumnal Equinox (0°), 270° = Winter Solstice (-23.5°)
+      const sunDecDeg = 23.5 * Math.sin(earthOrbitAngle);
+      const sunDecRad = THREE.MathUtils.degToRad(sunDecDeg);
+
+      if (Math.abs(sunDecDeg - lastArcDecDeg) > 0.3) {
+        lastArcDecDeg = sunDecDeg;
+        const pts = [];
+        for (let i = 0; i <= 144; i++) {
+          const H = (i / 144) * Math.PI * 2 - Math.PI;
+          const v = eqToTopo(H, sunDecRad, SKY_DIST);
+          if (v.y >= -2) pts.push(v);
+        }
+        currentSunArc.geometry.dispose();
+        currentSunArc.geometry = new THREE.BufferGeometry().setFromPoints(pts);
+        currentArcTag.position.copy(eqToTopo(THREE.MathUtils.degToRad(50), sunDecRad, SKY_DIST));
+      }
+
+      const H_sun = ((solarHour - 12) / 12) * Math.PI;
+      const skySunPos = eqToTopo(H_sun, sunDecRad, SKY_DIST);
+      skySunGroup.position.copy(skySunPos);
+
+      const skyMoonPos = eqToTopo(H_sun - phaseAngle, sunDecRad * 0.5, SKY_DIST * 0.94);
+      skyMoonSprite.position.copy(skyMoonPos);
+
+      const sunAA = vecToAltAz(skySunPos);
+      const moonAA = vecToAltAz(skyMoonPos);
+      const isDaylight = sunAA.altDeg > 2;
+
+      let skyStateText = '夜晚';
+      if (sunAA.altDeg >= 10) {
+        skyBgColor.copy(cDay); groundMat.color.copy(cGDay); mtMat.color.copy(cMDay); kStarMat.opacity = 0; skyStateText = '白天';
+      } else if (sunAA.altDeg > -6) {
+        const t = (sunAA.altDeg + 6) / 16;
+        if (t < 0.5) { skyBgColor.copy(cNight).lerp(cSunset, t*2); kStarMat.opacity = (1 - t*2) * 0.7; }
+        else { skyBgColor.copy(cSunset).lerp(cDay, (t-0.5)*2); kStarMat.opacity = 0; }
+        groundMat.color.copy(cGNight).lerp(cGDay, t); mtMat.color.copy(cMNight).lerp(cMDay, t);
+        skyStateText = solarHour < 12 ? '黎明' : '黃昏';
+      } else {
+        skyBgColor.copy(cNight); groundMat.color.copy(cGNight); mtMat.color.copy(cMNight); kStarMat.opacity = 0.88; skyStateText = '夜晚';
+      }
+      if (inSolarEclipse && sunAA.altDeg > 0) {
+        skyBgColor.lerp(cNight, 0.78);
+        groundMat.color.lerp(cGNight, 0.7);
+        mtMat.color.lerp(cMNight, 0.7);
+        kStarMat.opacity = Math.max(kStarMat.opacity, 0.72);
+        skyStateText = '日食變暗';
+      }
+      drawSkyMoonSprite(phaseAngle, isDaylight, inLunarEclipse);
+      updatePhaseWindow(phaseAngle, inLunarEclipse);
+
+      // ---- Update Telemetry ----
+      const hh = String(Math.floor(solarHour)).padStart(2, '0');
+      const mm = String(Math.floor((solarHour % 1) * 60)).padStart(2, '0');
+      twTimeEl.textContent = `${hh}:${mm} ${skyStateText}`;
+      sunInfoEl.textContent = `${sunAA.altDeg.toFixed(0)}° / ${sunAA.dirText}`;
+      moonInfoEl.textContent = `${moonAA.altDeg.toFixed(0)}° / ${moonAA.dirText}`;
+      elongInfoEl.textContent = `${THREE.MathUtils.radToDeg(skySunPos.clone().normalize().angleTo(skyMoonPos.clone().normalize())).toFixed(0)}°`;
+      const orbitDeg = Math.round(THREE.MathUtils.radToDeg(earthOrbitAngle)) % 360;
+      let seasonName = '春季';
+      if (orbitDeg >= 45 && orbitDeg < 135) seasonName = '夏季';
+      else if (orbitDeg >= 135 && orbitDeg < 225) seasonName = '秋季';
+      else if (orbitDeg >= 225 && orbitDeg < 315) seasonName = '冬季';
+      if (orbitDeg < 8 || orbitDeg > 352) seasonName = '春分';
+      else if (Math.abs(orbitDeg - 90) <= 8) seasonName = '夏至';
+      else if (Math.abs(orbitDeg - 180) <= 8) seasonName = '秋分';
+      else if (Math.abs(orbitDeg - 270) <= 8) seasonName = '冬至';
+      earthOrbitInfoEl.textContent = `${seasonName} (${orbitDeg}°)`;
+      if (twDateEl) {
+        const curDateStr = orbitAngleRadToDateStr(earthOrbitAngle);
+        twDateEl.textContent = curDateStr.replace(/-/g, '/');
+        if (inputDate && document.activeElement !== inputDate && !lockSeason && orbitSpeed > 0) {
+          inputDate.value = curDateStr;
+        }
+      }
+      const sunDecEl = document.getElementById('sun-dec-info');
+      if (sunDecEl) {
+        const ns = sunDecDeg > 0.05 ? 'N' : (sunDecDeg < -0.05 ? 'S' : '');
+        sunDecEl.textContent = `${Math.abs(sunDecDeg).toFixed(1)}°${ns}`;
+      }
+
+      // ---- Update Real-Time Constellations for Taiwan Horizon ----
+      updateConstellations(earthOrbitAngle, solarHour, sunAA.altDeg);
+
+      // ---- Update Dual-Scene Ambient Audio Mix ----
+      updateAmbientMix(currentMode.startsWith('space-'), sunAA.altDeg);
+
+      // ---- Render Active Scene ----
+      if (currentMode.startsWith('space-')) {
+        if (currentMode === 'space-follow') {
+          spaceCamera.position.x += dX;
+          spaceCamera.position.z += dZ;
+          controls.target.copy(earthWorldPos);
+        }
+        controls.update();
+        renderer.render(spaceScene, spaceCamera);
+      } else {
+        if (gyroEnabled && hasGyroData && !isSkyDragging) {
+          // Smooth shortest-angle interpolation for yaw
+          let diffYaw = targetGyroYaw - skyYawDeg;
+          if (diffYaw > 180) diffYaw -= 360;
+          if (diffYaw < -180) diffYaw += 360;
+          skyYawDeg = (skyYawDeg + diffYaw * 0.16 + 360) % 360;
+          skyPitchDeg = skyPitchDeg + (targetGyroPitch - skyPitchDeg) * 0.16;
+        }
+        const azRad = THREE.MathUtils.degToRad(skyYawDeg);
+        const elRad = THREE.MathUtils.degToRad(skyPitchDeg);
+        skyCamera.lookAt(Math.cos(elRad)*Math.sin(azRad)*100, 1.8 + Math.sin(elRad)*100, -Math.cos(elRad)*Math.cos(azRad)*100);
+        renderer.render(skyScene, skyCamera);
+      }
+    }
+
+    window.addEventListener('resize', () => {
+      const w = window.innerWidth, h = window.innerHeight;
+      spaceCamera.aspect = w / h; spaceCamera.updateProjectionMatrix();
+      skyCamera.aspect = w / h; skyCamera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    });
+
+
+
+    // =========================================================================
+    // MOBILE GYROSCOPE / COMPASS TRACKING FOR TAIWAN HORIZON MODE
+    //   - Uses deviceorientationabsolute (Android) or webkitCompassHeading (iOS)
+    //   - Handles iOS 13+ requestPermission() on user button tap
+    //   - Smoothly updates skyYawDeg & skyPitchDeg when gyroEnabled is true
+    // =========================================================================
+    let gyroEnabled = false;
+    let gyroListenerAttached = false;
+    let targetGyroYaw = 180;
+    let targetGyroPitch = 28;
+    let hasGyroData = false;
+
+    const btnGyroToggle = document.getElementById('btn-gyro-toggle');
+    const gyroIcon = document.getElementById('gyro-icon');
+    const gyroText = document.getElementById('gyro-text');
+
+    function handleDeviceOrientation(e) {
+      if (!gyroEnabled) return;
+
+      // Heading / Azimuth (0 = North, 90 = East, 180 = South, 270 = West)
+      let heading = null;
+      if (typeof e.webkitCompassHeading === 'number' && !isNaN(e.webkitCompassHeading)) {
+        heading = e.webkitCompassHeading;
+      } else if (e.alpha !== null && typeof e.alpha === 'number') {
+        heading = (360 - e.alpha) % 360;
+      }
+
+      // Pitch / Elevation from device beta (vertical upright ~90° = horizon 0°, flat screen up ~0°/180° = zenith)
+      let pitch = skyPitchDeg;
+      if (e.beta !== null && typeof e.beta === 'number') {
+        // Holding phone upright facing sky: beta ~90° is horizon (0°), tilting back (beta > 90° or < 90° toward sky)
+        // Standard portrait upright: beta = 90 => alt 0°; tilting screen down toward face/sky => beta decreases toward 0 => alt +90°
+        pitch = Math.max(-20, Math.min(88, 90 - e.beta));
+      }
+
+      if (heading !== null) {
+        targetGyroYaw = (heading + 360) % 360;
+        targetGyroPitch = pitch;
+        hasGyroData = true;
+      }
+    }
+
+    function attachGyroListeners() {
+      if (gyroListenerAttached) return;
+      gyroListenerAttached = true;
+      if ('ondeviceorientationabsolute' in window) {
+        window.addEventListener('deviceorientationabsolute', handleDeviceOrientation, true);
+      } else {
+        window.addEventListener('deviceorientation', handleDeviceOrientation, true);
+      }
+    }
+
+    function setGyroUI(active) {
+      gyroEnabled = active;
+      if (active) {
+        gyroText.textContent = '陀螺儀：開';
+        btnGyroToggle.classList.add('border-teal-300', 'bg-teal-700/70');
+        // Auto-switch to Taiwan Horizon wide mode if currently in space view
+        if (currentMode.startsWith('space-')) {
+          const wideBtn = document.querySelector('.view-btn[data-mode="sky-wide"]');
+          if (wideBtn) wideBtn.click();
+        }
+      } else {
+        gyroText.textContent = '陀螺儀：關';
+        btnGyroToggle.classList.remove('border-teal-300', 'bg-teal-700/70');
+        hasGyroData = false;
+      }
+    }
+
+    if (btnGyroToggle) {
+      btnGyroToggle.addEventListener('click', async () => {
+        if (!gyroEnabled) {
+          // Check iOS 13+ permission API
+          if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+            try {
+              const perm = await DeviceOrientationEvent.requestPermission();
+              if (perm !== 'granted') {
+                alert('未獲得陀螺儀權限，請在瀏覽器設定中允許動作與方向權限，並確認使用 HTTPS 網址開啟。');
+                return;
+              }
+            } catch (err) {
+              alert('啟用陀螺儀失敗：' + err.message + '\n（提示：iOS 必須透過 HTTPS 網址開啟才能使用陀螺儀）');
+              return;
+            }
+          }
+          attachGyroListeners();
+          setGyroUI(true);
+        } else {
+          setGyroUI(false);
+        }
+      });
+    }
+
+    // =========================================================================
+    // WEB AUDIO API: DUAL-SCENE PROCEDURAL AMBIENT MUSIC ENGINE
+    //   - Space Mode: Deep sub-drone + slow breathing synth pad + star shimmer
+    //   - Taiwan Horizon Mode: Soft breeze (filtered pink noise) + night nocturne
+    //     chimes / crickets at night, warm mellow chords during day & sunset
+    // =========================================================================
+    let audioCtx = null;
+    let audioEnabled = false;
+    let masterGain = null;
+    let spaceBus = null;
+    let earthBus = null;
+    let breezeFilter = null;
+    let breezeGain = null;
+    let chimeTimer = null;
+    let cricketTimer = null;
+    let masterVol = 0.45;
+    let lastIsSpaceAudio = true;
+    let lastSunAltForAudio = 20;
+
+    function createPinkNoiseBuffer(ctx, seconds = 4) {
+      const bufferSize = ctx.sampleRate * seconds;
+      const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+      const output = buffer.getChannelData(0);
+      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+      for (let i = 0; i < bufferSize; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.99886 * b0 + white * 0.0555179;
+        b1 = 0.99332 * b1 + white * 0.0750759;
+        b2 = 0.96900 * b2 + white * 0.1538520;
+        b3 = 0.86650 * b3 + white * 0.3104856;
+        b4 = 0.55000 * b4 + white * 0.5329522;
+        b5 = -0.7616 * b5 - white * 0.0168980;
+        output[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.04;
+        b6 = white * 0.115926;
+      }
+      return buffer;
+    }
+
+    function initAmbientAudio() {
+      if (audioCtx) return;
+      const AC = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AC();
+
+      masterGain = audioCtx.createGain();
+      masterGain.gain.value = 0.0;
+      masterGain.connect(audioCtx.destination);
+
+      // --- Bus 1: Deep Space Ambient (Sub-drone + Slow Pad) ---
+      spaceBus = audioCtx.createGain();
+      spaceBus.gain.value = 1.0;
+      spaceBus.connect(masterGain);
+
+      const spaceFilter = audioCtx.createBiquadFilter();
+      spaceFilter.type = 'lowpass';
+      spaceFilter.frequency.value = 420;
+      spaceFilter.Q.value = 1.2;
+      spaceFilter.connect(spaceBus);
+
+      // Slow LFO modulating the space pad cutoff for breathing nebula effect
+      const lfo = audioCtx.createOscillator();
+      const lfoGain = audioCtx.createGain();
+      lfo.type = 'sine';
+      lfo.frequency.value = 0.06; // ~16s breath cycle
+      lfoGain.gain.value = 220;
+      lfo.connect(lfoGain);
+      lfoGain.connect(spaceFilter.frequency);
+      lfo.start();
+
+      // Cosmic chord (D2, A2, D3, F3, C4 - open minor 7th/9th feel)
+      const spaceFreqs = [73.42, 110.0, 146.83, 174.61, 261.63];
+      spaceFreqs.forEach((f, idx) => {
+        const osc = audioCtx.createOscillator();
+        osc.type = idx < 2 ? 'sine' : 'triangle';
+        osc.frequency.value = f;
+        osc.detune.value = (idx % 2 === 0 ? -1 : 1) * (3 + idx * 1.5);
+        const g = audioCtx.createGain();
+        g.gain.value = idx === 0 ? 0.20 : (idx === 1 ? 0.12 : 0.055);
+        osc.connect(g);
+        g.connect(spaceFilter);
+        osc.start();
+      });
+
+      // --- Bus 2: Taiwan Horizon (Filtered Breeze + Mellow Chime/Nocturne) ---
+      earthBus = audioCtx.createGain();
+      earthBus.gain.value = 0.0;
+      earthBus.connect(masterGain);
+
+      const noiseSrc = audioCtx.createBufferSource();
+      noiseSrc.buffer = createPinkNoiseBuffer(audioCtx, 4);
+      noiseSrc.loop = true;
+
+      breezeFilter = audioCtx.createBiquadFilter();
+      breezeFilter.type = 'bandpass';
+      breezeFilter.frequency.value = 340;
+      breezeFilter.Q.value = 0.7;
+
+      const windLfo = audioCtx.createOscillator();
+      const windLfoGain = audioCtx.createGain();
+      windLfo.type = 'sine';
+      windLfo.frequency.value = 0.11;
+      windLfoGain.gain.value = 130;
+      windLfo.connect(windLfoGain);
+      windLfoGain.connect(breezeFilter.frequency);
+      windLfo.start();
+
+      breezeGain = audioCtx.createGain();
+      breezeGain.gain.value = 0.45;
+      noiseSrc.connect(breezeFilter);
+      breezeFilter.connect(breezeGain);
+      breezeGain.connect(earthBus);
+      noiseSrc.start();
+
+      // Periodic gentle shimmer / nocturne chime
+      const pentatonicSpace = [587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66]; // D5, E5, G5, A5, C6, D6
+      const pentatonicDay = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25];     // Warm C major pentatonic
+      const pentatonicNight = [220.0, 261.63, 293.66, 329.63, 392.0, 440.0];    // Calm A minor pentatonic
+
+      function scheduleNextChime() {
+        if (!audioCtx) return;
+        const delayMs = 2600 + Math.random() * 4200;
+        chimeTimer = setTimeout(() => {
+          if (audioEnabled && audioCtx.state === 'running') {
+            const now = audioCtx.currentTime;
+            const osc = audioCtx.createOscillator();
+            const g = audioCtx.createGain();
+            if (lastIsSpaceAudio) {
+              const f = pentatonicSpace[Math.floor(Math.random() * pentatonicSpace.length)];
+              osc.type = 'sine';
+              osc.frequency.value = f;
+              g.gain.setValueAtTime(0.0, now);
+              g.gain.linearRampToValueAtTime(0.045, now + 0.8);
+              g.gain.exponentialRampToValueAtTime(0.0001, now + 4.8);
+              osc.connect(g);
+              g.connect(spaceBus);
+              osc.start(now);
+              osc.stop(now + 5.0);
+            } else {
+              const scale = lastSunAltForAudio > 2 ? pentatonicDay : pentatonicNight;
+              const f = scale[Math.floor(Math.random() * scale.length)];
+              osc.type = 'triangle';
+              osc.frequency.value = f;
+              const filt = audioCtx.createBiquadFilter();
+              filt.type = 'lowpass';
+              filt.frequency.value = lastSunAltForAudio > 2 ? 1200 : 850;
+              g.gain.setValueAtTime(0.0, now);
+              g.gain.linearRampToValueAtTime(lastSunAltForAudio > 2 ? 0.05 : 0.038, now + 0.12);
+              g.gain.exponentialRampToValueAtTime(0.0001, now + 3.4);
+              osc.connect(filt);
+              filt.connect(g);
+              g.connect(earthBus);
+              osc.start(now);
+              osc.stop(now + 3.6);
+            }
+          }
+          scheduleNextChime();
+        }, delayMs);
+      }
+      scheduleNextChime();
+
+      // Subtle distant cricket chirp for Taiwan night sky
+      function scheduleNextCricket() {
+        if (!audioCtx) return;
+        const delayMs = 3200 + Math.random() * 5000;
+        cricketTimer = setTimeout(() => {
+          if (audioEnabled && audioCtx.state === 'running' && !lastIsSpaceAudio && lastSunAltForAudio < -2) {
+            const now = audioCtx.currentTime;
+            for (let k = 0; k < 3; k++) {
+              const t0 = now + k * 0.11;
+              const osc = audioCtx.createOscillator();
+              const g = audioCtx.createGain();
+              osc.type = 'sine';
+              osc.frequency.value = 3900 + Math.random() * 250;
+              g.gain.setValueAtTime(0.0, t0);
+              g.gain.linearRampToValueAtTime(0.008, t0 + 0.02);
+              g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.085);
+              osc.connect(g);
+              g.connect(earthBus);
+              osc.start(t0);
+              osc.stop(t0 + 0.09);
+            }
+          }
+          scheduleNextCricket();
+        }, delayMs);
+      }
+      scheduleNextCricket();
+    }
+
+    function updateAmbientMix(isSpace, sunAltDeg) {
+      lastIsSpaceAudio = isSpace;
+      lastSunAltForAudio = sunAltDeg;
+      if (!audioCtx || !audioEnabled) return;
+      const now = audioCtx.currentTime;
+      spaceBus.gain.setTargetAtTime(isSpace ? 1.0 : 0.0, now, 0.8);
+      earthBus.gain.setTargetAtTime(isSpace ? 0.0 : 1.0, now, 0.8);
+    }
+
+    const btnAudioToggle = document.getElementById('btn-audio-toggle');
+    const audioIcon = document.getElementById('audio-icon');
+    const audioText = document.getElementById('audio-text');
+    const sliderVolume = document.getElementById('slider-volume');
+
+    if (btnAudioToggle) {
+      btnAudioToggle.addEventListener('click', () => {
+        initAmbientAudio();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        audioEnabled = !audioEnabled;
+        const now = audioCtx.currentTime;
+        if (audioEnabled) {
+          masterGain.gain.setTargetAtTime(masterVol, now, 0.45);
+          audioIcon.textContent = '🎵';
+          audioText.textContent = '環境音：開';
+          btnAudioToggle.classList.add('border-indigo-300', 'bg-indigo-700/70');
+          updateAmbientMix(currentMode.startsWith('space-'), lastSunAltForAudio);
+        } else {
+          masterGain.gain.setTargetAtTime(0.0, now, 0.35);
+          audioIcon.textContent = '🔇';
+          audioText.textContent = '環境音：關';
+          btnAudioToggle.classList.remove('border-indigo-300', 'bg-indigo-700/70');
+        }
+      });
+    }
+
+    if (sliderVolume) {
+      sliderVolume.addEventListener('input', (e) => {
+        masterVol = parseFloat(e.target.value);
+        if (audioCtx && audioEnabled) {
+          masterGain.gain.setTargetAtTime(masterVol, audioCtx.currentTime, 0.1);
+        }
+      });
+    }
+
+    animate();
+  </script>
+</body>
+</html>
