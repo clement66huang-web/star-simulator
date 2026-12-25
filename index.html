@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>日・地・月 3D 整合模擬器 v38（第一排新增播放暫停＋大字體優化）</title>
+  <title>日・地・月 3D 整合模擬器 v39（節氣預設關閉＋視角精簡優化）</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     * { box-sizing: border-box; user-select: none; -webkit-tap-highlight-color: transparent; }
@@ -78,7 +78,7 @@
   <div id="info-panel" class="hidden md:block fixed top-14 left-3 md:top-4 md:left-4 z-10 max-w-sm">
     <div class="glass rounded-2xl p-4 text-sm">
       <div class="flex items-start justify-between gap-2">
-        <h1 class="text-base font-bold text-sky-300">🇹🇼 日・地・月 3D 整合模擬器 v38</h1>
+        <h1 class="text-base font-bold text-sky-300">🇹🇼 日・地・月 3D 整合模擬器 v39</h1>
         <button id="btn-close-info" class="md:hidden text-slate-400 hover:text-white text-sm leading-none px-1">✕</button>
       </div>
       <p id="mode-desc" class="text-xs text-slate-300 mt-1.5 leading-relaxed">
@@ -176,14 +176,10 @@
       </button>
       <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap flex-1 min-w-0 py-0.5">
         <span class="text-sm text-slate-300 font-semibold shrink-0">視角：</span>
-        <button data-mode="space-overview" class="view-btn btn-active shrink-0 text-sm px-3 py-1.5 rounded-lg border border-sky-400/60 bg-slate-800/70 hover:bg-slate-700 font-semibold whitespace-nowrap">🌌 太陽系全景</button>
-        <button data-mode="space-follow" class="view-btn shrink-0 text-sm px-3 py-1.5 rounded-lg border border-emerald-500/60 bg-emerald-950/50 text-emerald-200 hover:bg-emerald-900/60 font-semibold whitespace-nowrap">🌍 跟隨地球</button>
+        <button data-mode="space-follow" class="view-btn btn-active shrink-0 text-sm px-3 py-1.5 rounded-lg border border-emerald-500/60 bg-emerald-950/50 text-emerald-200 hover:bg-emerald-900/60 font-semibold whitespace-nowrap">🌍 跟隨地球</button>
+        <button data-mode="sky-wide" class="view-btn shrink-0 text-sm px-3 py-1.5 rounded-lg border border-rose-500/60 bg-rose-950/50 text-rose-200 hover:bg-rose-900/60 font-semibold whitespace-nowrap">🇹🇼 台灣地平線</button>
+        <button data-mode="space-overview" class="view-btn shrink-0 text-sm px-3 py-1.5 rounded-lg border border-sky-400/60 bg-slate-800/70 hover:bg-slate-700 font-semibold whitespace-nowrap">🌌 太陽系全景</button>
         <button data-mode="space-top" class="view-btn shrink-0 text-sm px-3 py-1.5 rounded-lg border border-slate-600/80 bg-slate-800/70 hover:bg-slate-700 whitespace-nowrap">北極俯視</button>
-        <span class="text-slate-600 mx-0.5 shrink-0">|</span>
-        <button data-mode="sky-wide" class="view-btn shrink-0 text-sm px-3 py-1.5 rounded-lg border border-rose-500/60 bg-rose-950/50 text-rose-200 hover:bg-rose-900/60 font-semibold whitespace-nowrap">🇹🇼 台灣地平線(東→西)</button>
-        <button data-mode="sky-east" class="view-btn shrink-0 text-sm px-3 py-1.5 rounded-lg border border-slate-600/80 bg-slate-800/70 hover:bg-slate-700 whitespace-nowrap">東</button>
-        <button data-mode="sky-south" class="view-btn shrink-0 text-sm px-3 py-1.5 rounded-lg border border-slate-600/80 bg-slate-800/70 hover:bg-slate-700 whitespace-nowrap">南</button>
-        <button data-mode="sky-west" class="view-btn shrink-0 text-sm px-3 py-1.5 rounded-lg border border-slate-600/80 bg-slate-800/70 hover:bg-slate-700 whitespace-nowrap">西</button>
       </div>
       <button id="btn-toggle-panel" class="shrink-0 text-sm font-semibold px-3 py-1.5 rounded-lg border border-slate-500/80 bg-slate-800/90 hover:bg-slate-700 text-slate-100 transition whitespace-nowrap">
         收合 ▼
@@ -212,7 +208,7 @@
           <span class="text-sky-300">白道傾角 5.1°</span>
         </label>
         <label class="shrink-0 flex items-center gap-1.5 cursor-pointer select-none whitespace-nowrap">
-          <input id="toggle-season-labels" type="checkbox" checked class="accent-amber-400 w-4 h-4" />
+          <input id="toggle-season-labels" type="checkbox" class="accent-amber-400 w-4 h-4" />
           <span class="text-amber-300">顯示節氣標示</span>
         </label>
         <input id="slider-volume" type="range" min="0" max="1" step="0.02" value="0.45" class="w-16 accent-indigo-400 cursor-pointer shrink-0" title="背景音樂音量" />
@@ -736,6 +732,7 @@
     }
 
     const seasonMarkersGroup = new THREE.Group();
+    seasonMarkersGroup.visible = false;
     spaceScene.add(seasonMarkersGroup);
     seasonsData.forEach(s => {
       const rad = THREE.MathUtils.degToRad(s.angleDeg);
@@ -1105,7 +1102,7 @@
     const SYNODIC_MONTH = 29.53;
     let isPlaying = true, speed = 0.5, orbitSpeed = 0.0, lockSeason = true;
     let earthOrbitAngle = (286 / 365.2422) * Math.PI * 2;
-    let solarHour = 18.25, lunarDay = 2.5, currentMode = 'space-overview';
+    let solarHour = 18.25, lunarDay = 2.5, currentMode = 'space-follow';
 
     const sliderHour = document.getElementById('slider-hour');
     const sliderLunar = document.getElementById('slider-lunar');
